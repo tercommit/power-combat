@@ -12,6 +12,8 @@ export interface Arena {
   scene: THREE.Scene;
   /** Animations du décor (cristaux, brume, ciel). */
   update(time: number, dt: number): void;
+  /** Teinte le ciel et la lumière pendant une ultime (force de 0 à 1). */
+  setMood(color: THREE.Color, amount: number): void;
 }
 
 function createLights(scene: THREE.Scene): (time: number) => void {
@@ -71,5 +73,6 @@ export function createArena(): Arena {
     update: (time) => {
       for (const animate of animations) animate(time);
     },
+    setMood: () => undefined,
   };
 }

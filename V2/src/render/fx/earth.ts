@@ -1,10 +1,12 @@
 /** Terre : fissure incandescente qui file au sol et soulève des rochers. */
 import * as THREE from 'three';
-import { FISSURE_LENGTH } from '../../sim/world';
-import type { Fx } from './context';
+import type { SimEvent, World } from '../../sim/world';
+import type { Fx, FxModule } from './context';
 import { Mark } from './decals';
 import { Shape, type Style } from './particles';
 import { COLOR, NOISE, PREMULTIPLIED, clamp01, easeOutBack, hdr, rand, smooth } from './shared';
+
+const FISSURE_LENGTH = 6;
 
 const LIFE = 3.4;
 const TRAVEL = 0.36;
@@ -111,7 +113,7 @@ interface Rock {
   scale: THREE.Vector3;
 }
 
-export class EarthFx {
+export class EarthFx implements FxModule {
   readonly root = new THREE.Group();
   private readonly fissures;
   private readonly rocks: THREE.InstancedMesh;
@@ -234,7 +236,14 @@ export class EarthFx {
     shake(0.085);
   }
 
-  update(dt: number): void {
+  handle(e: SimEvent, w: World): void {
+    if (e.type === 'cast' && e.spell === 'rampart')
+      this.fissure(w.mages[e.mage].pos, w.mages[e.mage].yaw);
+  }
+
+  reset(): void {}
+
+  update(_w: World, dt: number): void {
     let active = false;
     this.fissures.forEach((f, index) => {
       const before = f.uniforms.uAge.value;

@@ -1,6 +1,6 @@
 /** Impacts propres à chaque élément, et explosions des trois combos. */
 import type * as THREE from 'three';
-import type { ComboId, ElementId } from '../../sim/elements';
+import type { ElementId, ReactionId } from '../../sim/elements';
 import type { Fx } from './context';
 import { Mark } from './decals';
 import { EARTH_DUST, EARTH_SPARK } from './earth';
@@ -97,7 +97,7 @@ export function impact(
   fx.shake(0.035);
 }
 
-export function comboBurst(fx: Fx, combo: ComboId, p: THREE.Vector3Like): void {
+export function comboBurst(fx: Fx, combo: ReactionId, p: THREE.Vector3Like): void {
   const { particles, lights, decals, shake } = fx;
   const ground = { x: p.x, y: 0, z: p.z };
   if (combo === 'shatter') {
@@ -121,7 +121,7 @@ export function comboBurst(fx: Fx, combo: ComboId, p: THREE.Vector3Like): void {
     decals.add(p.x, p.z, Mark.Shock, 3.4, 0.7, WHITE);
     lights.add(p, WARM, 20, 0.8, 10);
     shake(0.05);
-  } else {
+  } else if (combo === 'firestorm') {
     // Le feu grimpe en hélice autour de la tornade.
     for (let i = 0; i < 44; i++) {
       const k = i / 44;

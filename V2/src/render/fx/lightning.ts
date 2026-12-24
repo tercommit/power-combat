@@ -1,6 +1,7 @@
 /** Foudre : éclairs ramifiés, redessinés plusieurs fois avec fondu. */
 import * as THREE from 'three';
-import type { Fx } from './context';
+import type { SimEvent, World } from '../../sim/world';
+import type { Fx, FxModule } from './context';
 import { Mark } from './decals';
 import { Shape, type Style } from './particles';
 import { COLOR, PREMULTIPLIED, fxTime, hdr, rand } from './shared';
@@ -42,7 +43,9 @@ interface Strike {
   wait: number;
 }
 
-export class LightningFx {
+const _origin = new THREE.Vector3();
+
+export class LightningFx implements FxModule {
   readonly root = new THREE.Group();
   private readonly data = new Float32Array(MAX * STRIDE);
   private readonly buffer = new THREE.InstancedInterleavedBuffer(this.data, STRIDE);
@@ -225,7 +228,14 @@ export class LightningFx {
       this.segment(i, count, 0.075 * (1 - (i / count) * 0.6), glow * (1 - i / count), 0.16);
   }
 
-  update(dt: number): void {
+  handle(e: SimEvent): void {
+    if (e.type === 'bolt')
+      this.bolt(e.points, e.fromHand ? this.fx.hand(e.by) : _origin.copy(e.points[0]));
+  }
+
+  reset(): void {}
+
+  update(_w: World, dt: number): void {
     for (const s of this.strikes) {
       if (s.left === 0) continue;
       s.wait -= dt;

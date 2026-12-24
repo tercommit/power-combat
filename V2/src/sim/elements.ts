@@ -1,87 +1,106 @@
-/** Les cinq armes élémentaires que le mage invoque. */
-export type ElementId = 'fire' | 'ice' | 'lightning' | 'earth' | 'wind';
+/** Les cinq classes de mage. On en choisit une avant le combat. */
+export type ElementId = 'fire' | 'lightning' | 'ice' | 'earth' | 'wind';
+export type Role = 'offensive' | 'defensive' | 'both';
 
 export interface ElementData {
   id: ElementId;
   name: string;
-  weapon: string;
-  hint: string;
+  role: Role;
+  style: string;
   /** Couleur principale et couleur du cœur (plus claire), pour tout le rendu. */
   color: string;
   core: string;
-  damage: number;
-  /** Durées en secondes : préparation du geste, puis retour après l'effet. */
-  windup: number;
-  recovery: number;
-  /** L'arme quitte la main et doit être invoquée à nouveau. */
-  thrown?: boolean;
+  hp: number;
+  speed: number;
+  /** Durée pendant laquelle la parade fonctionne, en secondes. */
+  parryWindow: number;
+  /** Désorientation infligée par une parade réussie. */
+  parryStun: number;
+  /** Multiplicateur de dégâts d'un sort renvoyé. */
+  reflectPower: number;
+  dodgeCost: number;
+  dodgeSpeed: number;
 }
+
+const OFFENSIVE = { parryWindow: 0.24, parryStun: 1.6, reflectPower: 1.6 };
+const DEFENSIVE = { parryWindow: 0.36, parryStun: 2.5, reflectPower: 1.2 };
+const DODGE = { dodgeCost: 15, dodgeSpeed: 11 };
 
 export const ELEMENTS: Record<ElementId, ElementData> = {
   fire: {
     id: 'fire',
     name: 'Feu',
-    weapon: 'Épée de flammes',
-    hint: 'Taille qui embrase',
+    role: 'offensive',
+    style: 'Brûlure et gros dégâts, mais fragile',
     color: '#ff6a1f',
     core: '#ffe08a',
-    damage: 25,
-    windup: 0.16,
-    recovery: 0.32,
-  },
-  ice: {
-    id: 'ice',
-    name: 'Glace',
-    weapon: 'Lance de cristal',
-    hint: 'Se lance et gèle la zone',
-    color: '#5cc8ff',
-    core: '#e6fbff',
-    damage: 30,
-    windup: 0.26,
-    recovery: 0.3,
-    thrown: true,
+    hp: 240,
+    speed: 4,
+    ...OFFENSIVE,
+    ...DODGE,
   },
   lightning: {
     id: 'lightning',
     name: 'Foudre',
-    weapon: 'Éclair',
-    hint: 'Saute de cible en cible',
+    role: 'offensive',
+    style: 'Le plus rapide, difficile à esquiver',
     color: '#a27bff',
     core: '#fff6c9',
-    damage: 28,
-    windup: 0.12,
-    recovery: 0.38,
+    hp: 240,
+    speed: 4.5,
+    ...OFFENSIVE,
+    ...DODGE,
+  },
+  ice: {
+    id: 'ice',
+    name: 'Glace',
+    role: 'defensive',
+    style: 'Ralentit, bloque, puis gèle',
+    color: '#5cc8ff',
+    core: '#e6fbff',
+    hp: 290,
+    speed: 3.8,
+    ...DEFENSIVE,
+    ...DODGE,
   },
   earth: {
     id: 'earth',
     name: 'Terre',
-    weapon: 'Marteau de roche',
-    hint: 'Fissure le sol et projette en l’air',
+    role: 'defensive',
+    style: 'Très résistant, frappe fort en contre',
     color: '#d99a3d',
     core: '#ffe0a0',
-    damage: 40,
-    windup: 0.45,
-    recovery: 0.55,
+    hp: 300,
+    speed: 3.5,
+    ...DEFENSIVE,
+    ...DODGE,
   },
   wind: {
     id: 'wind',
     name: 'Vent',
-    weapon: 'Orbe de tempête',
-    hint: 'Tornade qui aspire',
+    role: 'both',
+    style: 'Mobile, dévie et repousse',
     color: '#5ff0c0',
     core: '#eafff6',
-    damage: 5,
-    windup: 0.3,
-    recovery: 0.6,
+    hp: 245,
+    speed: 4.6,
+    parryWindow: 0.29,
+    parryStun: 2,
+    reflectPower: 1.35,
+    dodgeCost: 9,
+    dodgeSpeed: 14.5,
   },
 };
 
-export const ELEMENT_ORDER: ElementId[] = ['fire', 'ice', 'lightning', 'earth', 'wind'];
+export const ELEMENT_ORDER: ElementId[] = ['fire', 'lightning', 'ice', 'earth', 'wind'];
 
-export type ComboId = 'shatter' | 'steam' | 'firestorm';
+/** Rencontres entre les sorts des deux mages. */
+export type ReactionId = 'steam' | 'firestorm' | 'shatter' | 'absorb' | 'deflect';
 
-export const COMBOS: Record<ComboId, { name: string; hint: string }> = {
-  shatter: { name: 'Brisure', hint: 'Marteau sur une cible gelée' },
-  steam: { name: 'Vapeur', hint: 'Feu sur une cible gelée' },
-  firestorm: { name: 'Tornade de feu', hint: 'Feu dans une tornade' },
+export const REACTIONS: Record<ReactionId, string> = {
+  steam: 'Vapeur',
+  firestorm: 'Tornade de feu',
+  shatter: 'Éclats',
+  absorb: 'Absorption',
+  deflect: 'Renvoi',
 };

@@ -1,6 +1,7 @@
 /** Feu : grand arc de flammes balayé de la droite vers la gauche. */
 import * as THREE from 'three';
-import type { Fx } from './context';
+import type { SimEvent, World } from '../../sim/world';
+import type { Fx, FxModule } from './context';
 import { Mark } from './decals';
 import { Shape, type Style } from './particles';
 import { COLOR, NOISE, PREMULTIPLIED, hdr, rand } from './shared';
@@ -103,7 +104,7 @@ void main() {
   gl_FragColor = vec4(color * a * (layer < 0.5 ? 1.0 : 0.65), a * (layer < 0.5 ? 0.85 : 0.5));
 }`;
 
-export class FireFx {
+export class FireFx implements FxModule {
   readonly root = new THREE.Group();
   private readonly arcs = Array.from({ length: 2 }, () => {
     const uniforms = { uAge: { value: LIFE }, uSeed: { value: 0 } };
@@ -167,7 +168,14 @@ export class FireFx {
     this.fx.shake(0.018);
   }
 
-  update(dt: number): void {
+  handle(e: SimEvent, w: World): void {
+    if (e.type === 'cast' && e.spell === 'flameWave')
+      this.slash(w.mages[e.mage].pos, w.mages[e.mage].yaw);
+  }
+
+  reset(): void {}
+
+  update(_w: World, dt: number): void {
     for (const { mesh, uniforms } of this.arcs) {
       mesh.visible = uniforms.uAge.value < LIFE;
       uniforms.uAge.value += dt;

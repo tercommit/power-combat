@@ -3,7 +3,7 @@
  * animés (cape fendue et pan avant), simulés par points et distances.
  */
 import * as THREE from 'three';
-import type { CharacterModel } from '../characterModel';
+import type { CharacterModel } from './characterModel';
 
 const RED = '#c8402f';
 const DARK_RED = '#8f2a24';

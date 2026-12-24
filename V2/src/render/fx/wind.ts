@@ -1,7 +1,8 @@
 /** Vent : tornade en nappes tournantes, rubans de lumière et débris en orbite. */
 import * as THREE from 'three';
-import { TORNADO_LIFE, TORNADO_RADIUS, type Tornado, type World } from '../../sim/world';
-import type { Fx } from './context';
+import { ZONES } from '../../sim/spells';
+import type { SimEvent, World, Zone } from '../../sim/world';
+import type { Fx, FxModule } from './context';
 import { Mark } from './decals';
 import { FIRE_EMBER, FIRE_FLOAT } from './fire';
 import { Shape, type Style } from './particles';
@@ -163,6 +164,9 @@ const instanced = (base: THREE.BufferGeometry, name: string, count: number) => {
   return g;
 };
 
+const TORNADO_LIFE = ZONES.tornado.life;
+const TORNADO_RADIUS = ZONES.tornado.radius;
+
 class TornadoView {
   readonly root = new THREE.Group();
   id = -1;
@@ -209,7 +213,7 @@ class TornadoView {
     });
   }
 
-  start(t: Tornado): void {
+  start(t: Zone): void {
     this.id = t.id;
     this.leaving = 0;
     this.uniforms.uSeed.value = rand(0, 10);
@@ -218,7 +222,7 @@ class TornadoView {
   }
 
   /** `t` absent : la tornade vient de disparaître, on finit le fondu. */
-  update(t: Tornado | undefined, fx: Fx, dt: number): void {
+  update(t: Zone | undefined, fx: Fx, dt: number): void {
     this.root.visible = this.id !== -1;
     if (this.id === -1) return;
     const u = this.uniforms;
@@ -288,7 +292,7 @@ class TornadoView {
 
 const _p = new THREE.Vector3();
 
-export class WindFx {
+export class WindFx implements FxModule {
   readonly root = new THREE.Group();
   private readonly views: TornadoView[];
 
@@ -302,12 +306,19 @@ export class WindFx {
     this.root.add(...this.views.map((v) => v.root));
   }
 
+  handle(e: SimEvent): void {
+    void e;
+  }
+
+  reset(): void {}
+
   update(w: World, dt: number): void {
-    for (const t of w.tornadoes)
+    const tornadoes = w.zones.filter((z) => z.spell === 'tornado');
+    for (const t of tornadoes)
       if (!this.views.some((v) => v.id === t.id)) this.views.find((v) => v.id === -1)?.start(t);
     for (const v of this.views)
       v.update(
-        w.tornadoes.find((t) => t.id === v.id),
+        tornadoes.find((t) => t.id === v.id),
         this.fx,
         dt,
       );

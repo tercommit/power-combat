@@ -1,12 +1,13 @@
 /** Glace : lance en vol, pics de cristal qui jaillissent du sol puis se brisent. */
 import * as THREE from 'three';
-import { ICE_RADIUS, type Lance, type World } from '../../sim/world';
-import type { Fx } from './context';
+import type { Projectile, SimEvent, World } from '../../sim/world';
+import type { Fx, FxModule } from './context';
 import { Mark } from './decals';
 import { Shape, type Style } from './particles';
 import { COLOR, NOISE, PREMULTIPLIED, fxTime, hdr, rand } from './shared';
 
-const LANCES = 4;
+const ICE_RADIUS = 1.8;
+const LANCES = 9;
 const BURSTS = 3;
 const SPIKES = 30;
 const HOLD = 1.25;
@@ -124,7 +125,7 @@ interface LanceSlot {
   trail: THREE.Group;
 }
 
-export class IceFx {
+export class IceFx implements FxModule {
   readonly root = new THREE.Group();
   private readonly spikes: THREE.InstancedMesh;
   private readonly births = new THREE.InstancedBufferAttribute(
@@ -276,7 +277,7 @@ export class IceFx {
     }
   }
 
-  private slotFor(l: Lance): LanceSlot | undefined {
+  private slotFor(l: Projectile): LanceSlot | undefined {
     const known = this.lances.find((s) => s.id === l.id);
     if (known) return known;
     const slot = this.lances.find((s) => s.id === -1);
@@ -288,10 +289,17 @@ export class IceFx {
     return slot;
   }
 
+  handle(e: SimEvent): void {
+    if (e.type === 'erupt' && e.spell === 'blizzard') this.burst(e.pos);
+  }
+
+  reset(): void {}
+
   update(w: World, dt: number): void {
+    const lances = w.projectiles.filter((p) => p.spell === 'shards');
     for (const slot of this.lances)
-      if (slot.id !== -1 && !w.lances.some((l) => l.id === slot.id)) slot.id = -1;
-    for (const l of w.lances) {
+      if (slot.id !== -1 && !lances.some((l) => l.id === slot.id)) slot.id = -1;
+    for (const l of lances) {
       const slot = this.slotFor(l);
       if (!slot) continue;
       this.trail(slot.last, l.pos);

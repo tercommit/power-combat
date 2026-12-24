@@ -1,207 +1,253 @@
 import { describe, expect, it } from 'vitest';
+import { aimPoint, cameraRig } from '../src/sim/aim';
 import { ELEMENTS, ELEMENT_ORDER, type ElementId } from '../src/sim/elements';
-import { RESPAWN_TIME, centerOf } from '../src/sim/targets';
-import { type Vec3, normalize, sub } from '../src/sim/vec';
+import { SPELLBOOK, SPELLS, type Slot } from '../src/sim/spells';
+import { type Input, NEUTRAL, lookAt, stepWorld } from '../src/sim/step';
 import {
   ARENA_RADIUS,
-  NEUTRAL,
+  INTRO_TIME,
   STEP,
-  TORNADO_LIFE,
-  aimPoint,
-  cameraRig,
-  createWorld,
-  stepWorld,
-  type Input,
   type SimEvent,
   type World,
+  centerOf,
+  createWorld,
+  resetRound,
 } from '../src/sim/world';
 
-function run(w: World, seconds: number, input: Partial<Input> = {}): SimEvent[] {
+/** Duel en cours, les deux mages face à face à `gap` mètres. */
+function duel(player: ElementId, rival: ElementId, gap = 8): World {
+  const w = createWorld({ mode: 'duel', player, rival });
+  w.phase = { name: 'fight', time: 0, winner: null };
+  w.mages[0].pos.z = -gap / 2;
+  w.mages[1].pos.z = gap / 2;
+  return w;
+}
+
+type Order = Partial<Input>;
+
+/** Avance le temps ; chaque mage regarde l'autre. Les ordres ponctuels ne durent qu'un pas. */
+function run(w: World, seconds: number, a: Order = {}, b: Order = {}): SimEvent[] {
   const events: SimEvent[] = [];
-  const base = { ...NEUTRAL, yaw: w.player.yaw, pitch: w.player.pitch };
-  for (let i = 0; i < Math.round(seconds / STEP); i++)
-    events.push(...stepWorld(w, { ...base, ...input }));
+  for (let i = 0; i < Math.round(seconds / STEP); i++) {
+    const inputs = [a, b].map((order, id) => ({
+      ...NEUTRAL,
+      ...lookAt(w.mages[id], centerOf(w.mages[1 - id])),
+      ...order,
+      ...(i > 0 && { cast: null, parry: false, dodge: false, jump: false }),
+    }));
+    events.push(...stepWorld(w, inputs));
+  }
   return events;
 }
 
-const equip = (w: World, element: ElementId) => run(w, 0.8, { summon: element });
-const hitsOf = (events: SimEvent[]) => events.filter((e) => e.type === 'hit');
-const combosOf = (events: SimEvent[]) =>
-  events.flatMap((e) => (e.type === 'combo' ? [e.combo] : []));
-
-/** Lance le sort une seule fois, puis laisse passer du temps. */
-function castOnce(w: World, seconds = 1): SimEvent[] {
-  return [...run(w, STEP, { use: true }), ...run(w, seconds)];
+const of = <T extends SimEvent['type']>(events: SimEvent[], type: T) =>
+  events.filter((e): e is Extract<SimEvent, { type: T }> => e.type === type);
+const cast = (slot: Slot): Order => ({ cast: slot });
+/** Laisse le projectile de A arriver à `distance` de B. */
+function until(w: World, test: () => boolean): SimEvent[] {
+  const events: SimEvent[] = [];
+  for (let i = 0; i < 300 && !test(); i++) events.push(...run(w, STEP));
+  expect(test()).toBe(true);
+  return events;
 }
+const incoming = (w: World, d: number) => () =>
+  w.projectiles.some((p) => Math.abs(p.pos.z - w.mages[1].pos.z) < d);
 
-/** Tourne le personnage jusqu'à ce que le réticule soit sur `point`. */
-function lookAt(w: World, point: Vec3): void {
-  for (let i = 0; i < 30; i++) {
-    const d = normalize(sub(point, cameraRig(w.player).pos));
-    w.player.yaw = Math.atan2(d.x, d.z);
-    w.player.pitch = Math.asin(d.y);
-  }
-}
+describe('sorts', () => {
+  const all = ELEMENT_ORDER.flatMap((e) => SPELLBOOK[e].map((s) => [s.name, s] as const));
 
-describe('invocation', () => {
-  it.each(ELEMENT_ORDER)('invoque puis lance le sort : %s', (id) => {
-    const w = createWorld();
-    expect(equip(w, id)).toContainEqual({ type: 'summon', element: id });
-    expect(w.player.summon).toBe(1);
-    expect(castOnce(w)).toContainEqual({ type: 'cast', element: id });
+  it.each(all)('%s : part, coûte son énergie et agit', (_, spell) => {
+    const w = duel(spell.element, 'wind', spell.id === 'rampart' ? 3 : 6);
+    w.mages[0].ultimate = 100;
+    const events = run(w, STEP, cast(spell.slot));
+    expect(events).toContainEqual({ type: 'windup', mage: 0, spell: spell.id });
+    if (spell.slot === 3) expect(w.mages[0].ultimate).toBe(0);
+    else expect(w.mages[0].energy).toBeCloseTo(100 - spell.cost, 0);
+    events.push(...run(w, 7));
+    expect(events).toContainEqual({ type: 'cast', mage: 0, spell: spell.id });
+    if (spell.damage > 0)
+      expect(of(events, 'hit').some((e) => e.mage === 1 && e.spell === spell.id)).toBe(true);
   });
 
-  it("ne lance rien à mains nues ni pendant l'invocation", () => {
-    const w = createWorld();
-    expect(run(w, 0.5, { use: true })).toEqual([]);
-    expect(run(w, 0.5, { summon: 'fire', use: true }).some((e) => e.type === 'cast')).toBe(false);
+  it('refuse un sort sans énergie, et une ultime sans jauge pleine', () => {
+    const w = duel('fire', 'ice');
+    w.mages[0].energy = 5;
+    w.mages[0].ultimate = 99;
+    expect(run(w, STEP, cast(0))).toEqual([]);
+    expect(run(w, STEP, cast(3))).toEqual([]);
   });
 
-  it('réinvoque la lance après le lancer, et dissipe sur demande', () => {
-    const w = createWorld();
-    equip(w, 'ice');
-    expect(castOnce(w)).toContainEqual({ type: 'summon', element: 'ice' });
-    expect(run(w, STEP, { summon: null })).toContainEqual({ type: 'dismiss', element: 'ice' });
-    expect(w.player.element).toBeNull();
+  it('la vague de flammes passe sous un saut', () => {
+    const w = duel('fire', 'earth', 6);
+    run(w, SPELLS.flameWave.windup + 0.15, cast(1));
+    const events = run(w, 1, {}, { jump: true });
+    expect(of(events, 'hit')).toEqual([]);
+  });
+
+  it('l’armure de givre absorbe et gèle un attaquant proche', () => {
+    const w = duel('ice', 'fire', 3);
+    run(w, 1.2, cast(2));
+    const events = run(w, 0.6, {}, cast(0));
+    expect(of(events, 'hit')[0]).toMatchObject({ mage: 0, absorbed: true });
+    expect(w.mages[0].hp).toBe(ELEMENTS.ice.hp);
+    expect(w.mages[1].freeze).toBeGreaterThan(0);
   });
 });
 
-describe('sorts', () => {
-  it.each(['ice', 'lightning'] as const)('%s touche ce que montre le réticule', (id) => {
-    for (const index of [0, 1, 2, 4, 5]) {
-      const w = createWorld();
-      equip(w, id);
-      lookAt(w, centerOf(w.targets[index]));
-      expect(aimPoint(w).targetId).toBe(index);
-      expect(hitsOf(castOnce(w)).some((e) => e.type === 'hit' && e.targetId === index)).toBe(true);
+describe('parade et esquive', () => {
+  it('une parade au bon moment renvoie le projectile, plus fort', () => {
+    const w = duel('fire', 'lightning');
+    run(w, SPELLS.fireball.windup + 0.05, cast(0));
+    until(w, incoming(w, 2));
+    const events = run(w, 1.5, {}, { parry: true });
+    expect(of(events, 'parry')[0]).toMatchObject({ mage: 1, by: 0, reflected: true });
+    expect(w.mages[1].hp).toBe(ELEMENTS.lightning.hp);
+    const hit = of(events, 'hit').find((e) => !e.dot)!;
+    expect(hit).toMatchObject({ mage: 0, by: 1, spell: 'fireball' });
+    expect(hit.damage).toBeGreaterThan(SPELLS.fireball.damage);
+  });
+
+  it('parer une attaque directe désoriente l’adversaire', () => {
+    const w = duel('wind', 'earth', 5);
+    run(w, SPELLS.gust.windup - 0.1, cast(1));
+    const events = run(w, 0.4, {}, { parry: true });
+    expect(of(events, 'parry')[0]).toMatchObject({ mage: 1, reflected: false });
+    expect(w.mages[0].disoriented).toBeGreaterThan(1.5);
+    expect(run(w, STEP, cast(0))).toEqual([]);
+  });
+
+  it('une parade trop tôt laisse à découvert', () => {
+    const w = duel('fire', 'lightning');
+    const events = run(w, 0.4, {}, { parry: true });
+    expect(of(events, 'parryMiss')).toHaveLength(1);
+    expect(w.mages[1].parry).not.toBeNull();
+    expect(run(w, STEP, {}, cast(0))).toEqual([]);
+  });
+
+  it('les défensifs ont une parade plus longue que les offensifs', () => {
+    for (const d of ['ice', 'earth'] as const)
+      for (const o of ['fire', 'lightning'] as const) {
+        expect(ELEMENTS[d].parryWindow).toBeGreaterThan(ELEMENTS[o].parryWindow);
+        expect(ELEMENTS[d].parryStun).toBeGreaterThan(ELEMENTS[o].parryStun);
+        expect(ELEMENTS[o].reflectPower).toBeGreaterThan(ELEMENTS[d].reflectPower);
+      }
+  });
+
+  it('l’esquive rend intouchable et coûte de l’énergie', () => {
+    const w = duel('fire', 'wind');
+    run(w, SPELLS.fireball.windup + 0.05, cast(0));
+    until(w, incoming(w, 1.6));
+    const before = w.mages[1].energy;
+    const events = run(w, 0.6, {}, { dodge: true, moveRight: 1 });
+    expect(of(events, 'hit')).toEqual([]);
+    expect(Math.abs(w.mages[1].pos.x)).toBeGreaterThan(2);
+    expect(before - w.mages[1].energy).toBeLessThan(ELEMENTS.fire.dodgeCost);
+  });
+});
+
+describe('réactions', () => {
+  const wallThen = (attacker: ElementId, defender: ElementId, slot: Slot) => {
+    const w = duel(attacker, defender);
+    run(w, 1, {}, cast(1));
+    expect(w.walls).toHaveLength(1);
+    return { w, events: run(w, 1.2, cast(slot)) };
+  };
+  const names = (events: SimEvent[]) => of(events, 'reaction').map((e) => e.reaction);
+
+  it.each([0, 1] as const)('feu contre mur de glace : vapeur (attaque %i)', (slot) => {
+    const { w, events } = wallThen('fire', 'ice', slot);
+    expect(names(events)).toEqual(['steam']);
+    expect(w.walls).toEqual([]);
+    expect(w.clouds).toHaveLength(1);
+    expect(of(events, 'hit')).toEqual([]);
+  });
+
+  it('rocher contre mur de glace : éclats qui blessent', () => {
+    const { events } = wallThen('earth', 'ice', 0);
+    expect(names(events)).toEqual(['shatter']);
+    expect(of(events, 'hit').some((e) => e.mage === 1 && e.spell === 'shards')).toBe(true);
+  });
+
+  it('foudre contre rempart : absorbée', () => {
+    const { w, events } = wallThen('lightning', 'earth', 0);
+    expect(names(events)).toEqual(['absorb']);
+    expect(w.mages[1].hp).toBe(ELEMENTS.earth.hp);
+  });
+
+  it('la bourrasque renvoie une boule de feu', () => {
+    const w = duel('wind', 'fire', 9);
+    run(w, SPELLS.fireball.windup - 0.1, {}, cast(0));
+    const events = run(w, 1.5, cast(1));
+    expect(names(events)).toContain('deflect');
+    expect(of(events, 'hit').some((e) => e.mage === 1 && e.spell === 'fireball')).toBe(true);
+  });
+
+  it('le feu embrase une tornade, qui blesse aussi son créateur', () => {
+    const w = duel('fire', 'wind', 7);
+    run(w, SPELLS.tornado.windup + 0.1, {}, cast(2));
+    const events = run(w, 0.8, cast(0));
+    expect(names(events)).toEqual(['firestorm']);
+    w.mages[1].pos = { ...w.zones[0].pos };
+    expect(of(run(w, 0.6), 'hit').some((e) => e.mage === 1)).toBe(true);
+  });
+});
+
+describe('manches', () => {
+  it('commence par une annonce, puis se gagne en deux manches', () => {
+    const w = createWorld({ mode: 'duel', player: 'fire', rival: 'ice' });
+    expect(run(w, 1, cast(0))).toEqual([]);
+    run(w, INTRO_TIME);
+    expect(w.phase.name).toBe('fight');
+    w.mages[1].hp = 0;
+    run(w, STEP);
+    expect(w.wins).toEqual([1, 0]);
+    run(w, 7);
+    expect(w).toMatchObject({ round: 2, phase: { name: 'fight' } });
+    expect(w.mages[1].hp).toBe(ELEMENTS.ice.hp);
+    w.mages[1].hp = 0;
+    run(w, 4);
+    expect(w.phase).toMatchObject({ name: 'match', winner: 0 });
+  });
+
+  it('garde l’ultime d’une manche à l’autre', () => {
+    const w = duel('fire', 'ice');
+    w.mages[0].ultimate = 60;
+    resetRound(w);
+    expect(w.mages[0].ultimate).toBe(60);
+  });
+
+  it('à l’entraînement, un mannequin tire et les autres se relèvent', () => {
+    const w = createWorld({ mode: 'training', player: 'fire', rival: 'fire' });
+    expect(run(w, 4)).toContainEqual({ type: 'cast', mage: 1, spell: 'fireball' });
+    w.mages[2].hp = 0;
+    run(w, 3);
+    expect(w.mages[2].hp).toBe(w.mages[2].maxHp);
+  });
+});
+
+describe('déplacement et visée', () => {
+  it('reste dans l’arène et ne traverse ni mur ni adversaire', () => {
+    const w = duel('ice', 'fire', 4);
+    run(w, 2, { moveForward: 1 });
+    const [a, b] = w.mages.map((m) => m.pos);
+    expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThan(0.75);
+    expect(a.z).toBeLessThan(b.z);
+    run(w, 14, { moveForward: -1 });
+    const { x, z } = w.mages[0].pos;
+    expect(Math.hypot(x, z)).toBeLessThanOrEqual(ARENA_RADIUS + 1e-6);
+  });
+
+  it('le verrouillage place l’adversaire sous le réticule, à toute distance', () => {
+    for (const gap of [1.5, 3, 8, 20]) {
+      const w = duel('fire', 'ice', gap);
+      run(w, STEP);
+      expect(aimPoint(w, w.mages[0]).target?.id).toBe(1);
     }
   });
 
-  it('le feu ne touche qu’à portée, puis brûle dans la durée', () => {
-    const w = createWorld();
-    equip(w, 'fire');
-    expect(hitsOf(castOnce(w))).toEqual([]);
-    w.player.pos.z = 3.3;
-    castOnce(w, 4);
-    expect(w.targets[0].hp).toBe(100 - ELEMENTS.fire.damage - 6 * 5);
-    expect(w.targets[0].burn).toBe(0);
-  });
-
-  it('la glace gèle sur place, et la tête compte double', () => {
-    const w = createWorld();
-    equip(w, 'ice');
-    lookAt(w, { x: 0, y: 1.65, z: 5 });
-    const events = castOnce(w, 0.6);
-    expect(hitsOf(events)[0]).toMatchObject({ head: true, damage: ELEMENTS.ice.damage * 2 });
-    expect(w.targets[0].freeze).toBeGreaterThan(0);
-  });
-
-  it('la foudre saute sur les cibles voisines', () => {
-    const w = createWorld();
-    equip(w, 'lightning');
-    lookAt(w, centerOf(w.targets[0]));
-    const events = castOnce(w);
-    const bolt = events.find((e) => e.type === 'bolt');
-    expect(bolt?.type === 'bolt' && bolt.points.length).toBeGreaterThanOrEqual(4);
-    expect(new Set(hitsOf(events).map((e) => e.type === 'hit' && e.targetId)).size).toBeGreaterThan(
-      2,
-    );
-  });
-
-  it('la terre projette en l’air, puis la cible retombe', () => {
-    const w = createWorld();
-    equip(w, 'earth');
-    w.player.pos.z = 2;
-    castOnce(w, 0.7);
-    expect(w.targets[0].pos.y).toBeGreaterThan(0.5);
-    run(w, 1.5);
-    expect(w.targets[0].pos.y).toBe(0);
-  });
-
-  it('la tornade regroupe les cibles, qui reviennent ensuite à leur place', () => {
-    const w = createWorld();
-    equip(w, 'wind');
-    lookAt(w, { x: 0, y: 0, z: 9 });
-    castOnce(w, 2);
-    const gap = Math.hypot(
-      w.targets[1].pos.x - w.targets[2].pos.x,
-      w.targets[1].pos.z - w.targets[2].pos.z,
-    );
-    expect(gap).toBeLessThan(4);
-    run(w, TORNADO_LIFE + 8);
-    expect(w.tornadoes).toEqual([]);
-    expect(w.targets[1].pos.x).toBeCloseTo(w.targets[1].home.x, 3);
-  });
-});
-
-describe('combos', () => {
-  const frozen = () => {
-    const w = createWorld();
-    w.player.pos.z = 3;
-    w.targets[0].freeze = 3;
-    return w;
-  };
-
-  it('brisure : le marteau pulvérise une cible gelée', () => {
-    const w = frozen();
-    equip(w, 'earth');
-    expect(combosOf(castOnce(w))).toEqual(['shatter']);
-    expect(w.targets[0].hp).toBe(0);
-  });
-
-  it('vapeur : le feu fait fondre une cible gelée', () => {
-    const w = frozen();
-    equip(w, 'fire');
-    expect(combosOf(castOnce(w))).toEqual(['steam']);
-    expect(w.targets[0].freeze).toBe(0);
-  });
-
-  it('tornade de feu : au contact d’une cible en feu, une seule fois', () => {
-    const w = createWorld();
-    equip(w, 'wind');
-    w.targets[0].burn = 3;
-    expect(combosOf(castOnce(w, 2.5))).toEqual(['firestorm']);
-  });
-
-  it('tornade de feu : d’un coup d’épée', () => {
-    const w = createWorld();
-    equip(w, 'fire');
-    w.tornadoes.push({
-      id: 99,
-      pos: { x: 0, y: 0, z: 2 },
-      vel: { x: 0, y: 0, z: 0 },
-      age: 0,
-      fire: false,
-    });
-    w.targets.length = 0;
-    expect(combosOf(castOnce(w))).toEqual(['firestorm']);
-  });
-});
-
-describe('monde', () => {
-  it('une cible au sol se relève sans aucun état', () => {
-    const w = createWorld();
-    w.player.pos.z = 3;
-    w.targets[0].hp = 10;
-    equip(w, 'fire');
-    castOnce(w);
-    expect(w.targets[0].hp).toBe(0);
-    run(w, RESPAWN_TIME);
-    expect(w.targets[0]).toMatchObject({ hp: 100, burn: 0, freeze: 0, shock: 0 });
-  });
-
-  it('le mage reste dans le terrain et ne traverse pas les mannequins', () => {
-    const w = createWorld();
-    run(w, 3, { moveForward: 1 });
-    const t = w.targets[0].pos;
-    expect(Math.hypot(w.player.pos.x - t.x, w.player.pos.z - t.z)).toBeGreaterThan(0.69);
-    run(w, 12, { moveForward: -1 });
-    expect(Math.hypot(w.player.pos.x, w.player.pos.z)).toBeLessThanOrEqual(ARENA_RADIUS + 1e-6);
-  });
-
   it('la caméra ne passe jamais sous le sol', () => {
-    const w = createWorld();
+    const w = duel('fire', 'ice');
     run(w, STEP, { pitch: 1.1 });
-    expect(cameraRig(w.player).pos.y).toBeGreaterThan(0.2);
+    expect(cameraRig(w.mages[0]).pos.y).toBeGreaterThan(0.2);
   });
 });
