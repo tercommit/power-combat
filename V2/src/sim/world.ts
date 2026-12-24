@@ -1,8 +1,8 @@
 /**
  * Simulation du terrain d'entraînement, à pas fixe et sans rendu : déplacement,
- * apparition des objets, utilisation, projectiles et cibles.
+ * invocation des armes élémentaires, sorts, états des cibles et combos.
  */
-import { ITEMS, type Item, type ItemId, type MeleeItem, type RangedItem } from './items';
+import { type ComboId, ELEMENTS, type ElementId } from './elements';
 import {
   HEAD_MULTIPLIER,
   RESPAWN_TIME,
@@ -17,13 +17,26 @@ import { type Vec3, add, clamp, forward, length, normalize, right, scale, sub, v
 
 export const STEP = 1 / 60;
 export const ARENA_RADIUS = 20;
-export const SUMMON_TIME = 0.45;
+export const SUMMON_TIME = 0.7;
+export const TORNADO_LIFE = 4;
+export const TORNADO_RADIUS = 3.2;
+export const ICE_RADIUS = 1.8;
+export const FISSURE_LENGTH = 6;
+export const BURN_TIME = 3;
+export const FREEZE_TIME = 3;
 const MOVE_SPEED = 3.8;
 const JUMP_SPEED = 5.2;
 const GRAVITY = 14;
 const MAX_PITCH = 1.1;
 const AIM_RANGE = 45;
-const STUCK_TIME = 4;
+const SLASH_REACH = 2.7;
+const SLASH_ARC = 1.15;
+const LANCE_SPEED = 30;
+const TORNADO_SPEED = 4.5;
+const CHAIN_RANGE = 6;
+const CHAIN_JUMPS = 3;
+const TICK = 0.5;
+const BURN_DAMAGE = 5;
 
 export interface Input {
   /** Déplacement souhaité dans le repère du personnage (-1 à 1). */
@@ -33,8 +46,8 @@ export interface Input {
   pitch: number;
   jump: boolean;
   use: boolean;
-  /** Objet à faire apparaître ; null pour le faire disparaître. */
-  summon?: ItemId | null;
+  /** Arme à invoquer ; null pour la dissiper. */
+  summon?: ElementId | null;
 }
 
 export const NEUTRAL: Input = {
@@ -54,37 +67,66 @@ export interface Player {
   /** Déplacement effectif, repris par l'animation. */
   moveForward: number;
   moveRight: number;
-  item: ItemId | null;
-  /** 0 → 1 pendant l'apparition de l'objet dans la main. */
+  element: ElementId | null;
+  /** 0 → 1 pendant l'invocation (SUMMON_TIME secondes). */
   summon: number;
-  /** Temps écoulé dans l'utilisation en cours, ou null. */
+  /** Temps écoulé dans le sort en cours, ou null. */
   useTime: number | null;
-  /** L'effet (coup, lancer, tir) de l'utilisation en cours a déjà eu lieu. */
+  /** L'effet du sort en cours a déjà eu lieu. */
   released: boolean;
 }
 
-export interface Projectile {
+/** Lance de cristal en vol. */
+export interface Lance {
   id: number;
-  item: ItemId;
   pos: Vec3;
   vel: Vec3;
   age: number;
-  /** Lance plantée : dans le décor (targetId null) ou dans une cible (décalage). */
-  stuck: { targetId: number | null; offset: Vec3; time: number } | null;
+}
+
+export interface Tornado {
+  id: number;
+  /** Au sol (y = 0). */
+  pos: Vec3;
+  vel: Vec3;
+  age: number;
+  /** Embrasée par le combo « tornade de feu ». */
+  fire: boolean;
 }
 
 export type SimEvent =
-  | { type: 'summon' | 'dismiss' | 'use'; item: ItemId }
-  | { type: 'hit'; pos: Vec3; damage: number; head: boolean; ko: boolean; item: ItemId }
-  | { type: 'impact' | 'slam' | 'explosion'; pos: Vec3; item: ItemId };
+  | { type: 'summon' | 'dismiss'; element: ElementId }
+  /** Moment où le sort part (fin de la préparation). */
+  | { type: 'cast'; element: ElementId }
+  /** `dot` : dégâts répétés (brûlure, tornade), à montrer discrètement. */
+  | {
+      type: 'hit';
+      element: ElementId;
+      targetId: number;
+      pos: Vec3;
+      damage: number;
+      head: boolean;
+      ko: boolean;
+      dot: boolean;
+    }
+  | { type: 'combo'; combo: ComboId; pos: Vec3 }
+  /** Taille de l'épée de flammes, devant `pos` dans la direction `yaw`. */
+  | { type: 'slash'; pos: Vec3; yaw: number }
+  /** Impact de la lance : pics de glace dans ICE_RADIUS (au sol si pos.y est proche de 0). */
+  | { type: 'iceBurst'; pos: Vec3 }
+  /** Éclair instantané : de la main au premier point, puis de cible en cible. */
+  | { type: 'bolt'; points: Vec3[] }
+  /** Fissure au sol, de `pos` sur FISSURE_LENGTH mètres. */
+  | { type: 'fissure'; pos: Vec3; yaw: number };
 
 export interface World {
   time: number;
   player: Player;
   targets: Target[];
-  projectiles: Projectile[];
+  lances: Lance[];
+  tornadoes: Tornado[];
   nextId: number;
-  stats: { uses: number; hits: number; kos: number };
+  stats: { casts: number; hits: number; kos: number; combos: number };
 }
 
 export const createWorld = (): World => ({
@@ -96,15 +138,16 @@ export const createWorld = (): World => ({
     pitch: 0,
     moveForward: 0,
     moveRight: 0,
-    item: null,
+    element: null,
     summon: 0,
     useTime: null,
     released: false,
   },
   targets: createTargets(),
-  projectiles: [],
+  lances: [],
+  tornadoes: [],
   nextId: 0,
-  stats: { uses: 0, hits: 0, kos: 0 },
+  stats: { casts: 0, hits: 0, kos: 0, combos: 0 },
 });
 
 /** Caméra par-dessus l'épaule droite. Dans la simulation car la visée en dépend. */
@@ -130,124 +173,220 @@ export function aimPoint(w: World): { point: Vec3; targetId: number | null } {
   return { point, targetId: null };
 }
 
-function damageTarget(
+const flatDistance = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.z - b.z);
+const isDummy = (t: Target) => t.kind === 'dummy';
+
+function combo(w: World, id: ComboId, pos: Vec3, events: SimEvent[]): void {
+  w.stats.combos++;
+  events.push({ type: 'combo', combo: id, pos });
+}
+
+function hit(
   w: World,
   t: Target,
-  item: Item,
-  pos: Vec3,
-  head: boolean,
+  element: ElementId,
+  damage: number,
   events: SimEvent[],
-  factor = 1,
+  { pos = centerOf(t), head = false, dot = false } = {},
 ): void {
-  const damage = Math.max(1, Math.round(item.damage * factor * (head ? HEAD_MULTIPLIER : 1)));
+  if (!isUp(t)) return;
+  damage = Math.max(1, Math.round(damage * (head ? HEAD_MULTIPLIER : 1)));
   t.hp = Math.max(0, t.hp - damage);
-  t.sinceHit = 0;
-  t.hitHead = head;
-  const ko = t.hp === 0;
-  if (ko) {
-    t.downTime = 0;
-    w.stats.kos++;
-    w.projectiles = w.projectiles.filter((p) => p.stuck?.targetId !== t.id);
+  if (!dot) {
+    t.sinceHit = 0;
+    t.hitHead = head;
+    w.stats.hits++;
   }
-  w.stats.hits++;
-  events.push({ type: 'hit', pos, damage, head, ko, item: item.id });
+  const ko = !isUp(t);
+  if (ko) {
+    t.downTime = t.burn = t.freeze = t.shock = 0;
+    w.stats.kos++;
+  }
+  events.push({ type: 'hit', element, targetId: t.id, pos, damage, head, ko, dot });
 }
 
-function strike(w: World, item: MeleeItem, events: SimEvent[]): void {
+/** Feu direct : embrase, ou fait éclater la glace en vapeur. */
+function scorch(w: World, t: Target, damage: number, events: SimEvent[]): void {
+  if (t.freeze > 0) {
+    t.freeze = 0;
+    combo(w, 'steam', centerOf(t), events);
+    damage *= 2;
+  }
+  hit(w, t, 'fire', damage, events);
+  if (isUp(t) && isDummy(t)) t.burn = BURN_TIME;
+}
+
+function castFire(w: World, events: SimEvent[]): void {
   const p = w.player;
   const fwd = forward(p.yaw);
-  if (item.slam) events.push({ type: 'slam', pos: add(p.pos, fwd, 1.7), item: item.id });
+  events.push({ type: 'slash', pos: { ...p.pos }, yaw: p.yaw });
+  const inArc = (pos: Vec3, reach: number) => {
+    const dist = flatDistance(pos, p.pos);
+    const cos = ((pos.x - p.pos.x) * fwd.x + (pos.z - p.pos.z) * fwd.z) / (dist || 1);
+    return dist < reach && cos > Math.cos(SLASH_ARC);
+  };
+  for (const t of w.targets) {
+    if (!isUp(t) || Math.abs(centerOf(t).y - p.pos.y - 1.1) > 1.3) continue;
+    if (inArc(t.pos, SLASH_REACH)) scorch(w, t, ELEMENTS.fire.damage, events);
+  }
+  for (const tornado of w.tornadoes)
+    if (inArc(tornado.pos, SLASH_REACH + 1.2)) ignite(w, tornado, events);
+}
+
+function ignite(w: World, tornado: Tornado, events: SimEvent[]): void {
+  if (tornado.fire) return;
+  tornado.fire = true;
+  tornado.age = Math.min(tornado.age, 1);
+  combo(w, 'firestorm', { ...tornado.pos }, events);
+}
+
+/** Point de départ des sorts, près de la main droite. */
+export const castOrigin = (p: Player): Vec3 =>
+  add(add(add(p.pos, vec(0, 1.5, 0)), right(p.yaw), 0.25), forward(p.yaw, p.pitch), 0.5);
+
+function castIce(w: World): void {
+  const pos = castOrigin(w.player);
+  const vel = scale(normalize(sub(aimPoint(w).point, pos)), LANCE_SPEED);
+  w.lances.push({ id: w.nextId++, pos, vel, age: 0 });
+}
+
+function iceBurst(w: World, pos: Vec3, direct: Target | null, head: boolean, events: SimEvent[]) {
+  events.push({ type: 'iceBurst', pos: { ...pos } });
   for (const t of w.targets) {
     if (!isUp(t)) continue;
-    const c = centerOf(t);
-    const to = vec(c.x - p.pos.x, 0, c.z - p.pos.z);
-    const dist = length(to);
-    const cos = (to.x * fwd.x + to.z * fwd.z) / (dist || 1);
-    if (dist > item.reach || Math.abs(c.y - p.pos.y - 1.1) > 1.2 || cos < Math.cos(item.arc))
-      continue;
-    damageTarget(w, t, item, c, false, events);
+    if (t === direct) hit(w, t, 'ice', ELEMENTS.ice.damage, events, { pos: { ...pos }, head });
+    else if (length(sub(centerOf(t), vec(pos.x, Math.max(pos.y, 1), pos.z))) < ICE_RADIUS)
+      hit(w, t, 'ice', ELEMENTS.ice.damage * 0.5, events);
+    else continue;
+    if (!isUp(t) || !isDummy(t)) continue;
+    t.freeze = FREEZE_TIME;
+    t.burn = 0;
   }
 }
 
-function launch(w: World, item: RangedItem): void {
+function castLightning(w: World, events: SimEvent[]): void {
+  const { point, targetId } = aimPoint(w);
+  const points = [castOrigin(w.player), point];
+  const struck = new Set<number>();
+  let current = w.targets.find((t) => t.id === targetId);
+  let damage = ELEMENTS.lightning.damage;
+  for (let jump = 0; current; jump++) {
+    struck.add(current.id);
+    const from = centerOf(current);
+    if (jump > 0) points.push(from);
+    hit(w, current, 'lightning', damage, events);
+    if (isUp(current) && isDummy(current)) current.shock = 0.8;
+    if (jump === CHAIN_JUMPS) break;
+    damage *= 0.8;
+    const distance = (t: Target) => length(sub(centerOf(t), from));
+    current = w.targets
+      .filter((t) => isUp(t) && !struck.has(t.id) && distance(t) < CHAIN_RANGE)
+      .sort((a, b) => distance(a) - distance(b))[0];
+  }
+  events.push({ type: 'bolt', points });
+}
+
+function castEarth(w: World, events: SimEvent[]): void {
   const p = w.player;
-  const { point } = aimPoint(w);
-  const pos = add(
-    add(add(p.pos, vec(0, 1.5, 0)), right(p.yaw), 0.25),
-    forward(p.yaw, p.pitch),
-    0.5,
-  );
-  const to = sub(point, pos);
-  let vel = scale(normalize(to), item.speed);
-  if (item.explosion) {
-    // Cloche qui retombe sur le point visé (dans la limite de portée).
-    const dist = length(to);
-    const reach = scale(to, Math.min(1, 22 / dist));
-    const t = clamp(dist / item.speed, 0.4, 1.3);
-    vel = add(scale(reach, 1 / t), vec(0, (GRAVITY * t) / 2, 0));
-  }
-  w.projectiles.push({ id: w.nextId++, item: item.id, pos, vel, age: 0, stuck: null });
-}
-
-function explode(w: World, item: RangedItem, pos: Vec3, events: SimEvent[]): void {
-  const { radius } = item.explosion!;
-  events.push({ type: 'explosion', pos, item: item.id });
+  const fwd = forward(p.yaw);
+  const start = vec(p.pos.x + fwd.x, 0, p.pos.z + fwd.z);
+  events.push({ type: 'fissure', pos: start, yaw: p.yaw });
   for (const t of w.targets) {
-    if (!isUp(t)) continue;
-    const c = centerOf(t);
-    const dist = length(sub(c, pos));
-    if (dist < radius) damageTarget(w, t, item, c, false, events, 1 - (0.6 * dist) / radius);
+    if (!isUp(t) || !isDummy(t) || t.pos.y > 1) continue;
+    const dx = t.pos.x - start.x;
+    const dz = t.pos.z - start.z;
+    const along = dx * fwd.x + dz * fwd.z;
+    const across = Math.abs(dx * fwd.z - dz * fwd.x);
+    if (along < -0.8 || along > FISSURE_LENGTH + 0.4 || across > 1.1) continue;
+    let damage = ELEMENTS.earth.damage;
+    if (t.freeze > 0) {
+      t.freeze = 0;
+      damage *= 3;
+      combo(w, 'shatter', centerOf(t), events);
+    }
+    hit(w, t, 'earth', damage, events);
+    if (isUp(t)) t.velocityY = 6.5;
   }
 }
 
-/** Avance un projectile ; renvoie false quand il disparaît. */
-function stepProjectile(w: World, p: Projectile, events: SimEvent[]): boolean {
-  const item = ITEMS[p.item] as RangedItem;
-  p.age += STEP;
-  if (p.stuck) {
-    p.stuck.time += STEP;
-    const t = w.targets.find((o) => o.id === p.stuck!.targetId);
-    if (t) p.pos = add(t.pos, p.stuck.offset);
-    return p.stuck.time < STUCK_TIME;
-  }
-  if (item.explosion) {
-    p.vel.y -= GRAVITY * STEP;
-    if (p.age > item.explosion.fuse) {
-      explode(w, item, p.pos, events);
+function castWind(w: World): void {
+  const p = w.player;
+  const fwd = forward(p.yaw);
+  const pos = vec(p.pos.x + fwd.x * 1.5, 0, p.pos.z + fwd.z * 1.5);
+  // Vers le point visé au sol, depuis la position du mage.
+  const { point } = aimPoint(w);
+  const dir = normalize(vec(point.x - pos.x, 0, point.z - pos.z));
+  w.tornadoes.push({
+    id: w.nextId++,
+    pos,
+    vel: scale(dir, TORNADO_SPEED),
+    age: 0,
+    fire: false,
+  });
+}
+
+function cast(w: World, element: ElementId, events: SimEvent[]): void {
+  events.push({ type: 'cast', element });
+  if (element === 'fire') castFire(w, events);
+  else if (element === 'ice') castIce(w);
+  else if (element === 'lightning') castLightning(w, events);
+  else if (element === 'earth') castEarth(w, events);
+  else castWind(w);
+}
+
+/** Avance une lance ; renvoie false quand elle disparaît. */
+function stepLance(w: World, l: Lance, events: SimEvent[]): boolean {
+  l.age += STEP;
+  // Petits sous-pas : une lance rapide ne traverse pas une cible.
+  const substeps = Math.ceil((LANCE_SPEED * STEP) / 0.1);
+  for (let i = 0; i < substeps; i++) {
+    l.pos = add(l.pos, l.vel, STEP / substeps);
+    for (const t of w.targets) {
+      const zone = hitZone(t, l.pos, 0.06);
+      if (!zone) continue;
+      iceBurst(w, l.pos, t, zone === 'head', events);
+      return false;
+    }
+    if (l.pos.y <= 0) {
+      l.pos.y = 0;
+      iceBurst(w, l.pos, null, false, events);
       return false;
     }
   }
-  // Petits sous-pas : un tir rapide ne traverse pas une cible.
-  const travel = length(p.vel) * STEP;
-  const substeps = Math.max(1, Math.ceil(travel / 0.1));
-  for (let i = 0; i < substeps; i++) {
-    p.pos = add(p.pos, p.vel, STEP / substeps);
-    for (const t of w.targets) {
-      const zone = hitZone(t, p.pos, item.radius);
-      if (!zone) continue;
-      if (item.explosion) {
-        explode(w, item, p.pos, events);
-        return false;
+  return l.age < 2.5;
+}
+
+const ticks = (before: number, after: number) =>
+  Math.floor(after / TICK) > Math.floor(before / TICK);
+
+function stepTornado(w: World, tornado: Tornado, events: SimEvent[]): boolean {
+  const before = tornado.age;
+  tornado.age += STEP;
+  tornado.pos = add(tornado.pos, tornado.vel, STEP);
+  const r = Math.hypot(tornado.pos.x, tornado.pos.z);
+  if (r > ARENA_RADIUS) tornado.pos = scale(tornado.pos, ARENA_RADIUS / r);
+  for (const t of w.targets) {
+    if (!isUp(t) || !isDummy(t)) continue;
+    const dist = flatDistance(t.pos, tornado.pos);
+    if (dist > TORNADO_RADIUS) continue;
+    if (t.burn > 0) ignite(w, tornado, events);
+    // Une cible gelée est trop lourde pour être aspirée.
+    if (t.freeze === 0 || tornado.fire) {
+      const pull = Math.min(1, (5 * STEP) / Math.max(dist, 0.01));
+      if (dist > 0.6) {
+        t.pos.x += (tornado.pos.x - t.pos.x) * pull;
+        t.pos.z += (tornado.pos.z - t.pos.z) * pull;
       }
-      damageTarget(w, t, item, p.pos, zone === 'head', events);
-      if (!item.sticks || !isUp(t)) return false;
-      p.stuck = { targetId: t.id, offset: sub(p.pos, t.pos), time: 0 };
-      return true;
+      if (t.pos.y < 1.2) t.velocityY = Math.max(t.velocityY, 1.6);
     }
-    if (p.pos.y <= item.radius) {
-      p.pos.y = item.radius;
-      if (item.explosion) {
-        // Petit rebond presque sur place : elle explose là où on a visé.
-        p.vel = vec(p.vel.x * 0.12, Math.abs(p.vel.y) * 0.3, p.vel.z * 0.12);
-        break;
-      }
-      events.push({ type: 'impact', pos: p.pos, item: p.item });
-      if (!item.sticks) return false;
-      p.stuck = { targetId: null, offset: vec(), time: 0 };
-      return true;
-    }
+    if (!ticks(before, tornado.age)) continue;
+    if (tornado.fire) {
+      if (t.freeze > 0) scorch(w, t, 10, events);
+      else hit(w, t, 'fire', 10, events, { dot: true });
+      if (isUp(t)) t.burn = BURN_TIME;
+    } else hit(w, t, 'wind', ELEMENTS.wind.damage, events, { dot: true });
   }
-  return p.age < 3;
+  return tornado.age < TORNADO_LIFE;
 }
 
 function stepPlayer(w: World, input: Input, events: SimEvent[]): void {
@@ -268,7 +407,7 @@ function stepPlayer(w: World, input: Input, events: SimEvent[]): void {
 
   // On ne traverse ni les mannequins debout, ni le bord du terrain.
   for (const t of w.targets) {
-    if (t.kind !== 'dummy' || !isUp(t)) continue;
+    if (!isDummy(t) || !isUp(t) || t.pos.y > 1) continue;
     const dx = p.pos.x - t.pos.x;
     const dz = p.pos.z - t.pos.z;
     const d = Math.hypot(dx, dz);
@@ -282,63 +421,80 @@ function stepPlayer(w: World, input: Input, events: SimEvent[]): void {
     p.pos.z *= ARENA_RADIUS / r;
   }
 
-  if (input.summon !== undefined && input.summon !== p.item) {
-    if (input.summon) events.push({ type: 'summon', item: input.summon });
-    else events.push({ type: 'dismiss', item: p.item! });
-    p.item = input.summon;
+  if (input.summon !== undefined && input.summon !== p.element) {
+    if (input.summon) events.push({ type: 'summon', element: input.summon });
+    else events.push({ type: 'dismiss', element: p.element! });
+    p.element = input.summon;
     p.summon = 0;
     p.useTime = null;
   }
-  if (!p.item) return;
+  if (!p.element) return;
 
-  const item = ITEMS[p.item];
+  const data = ELEMENTS[p.element];
   if (p.useTime === null) {
     p.summon = Math.min(1, p.summon + STEP / SUMMON_TIME);
     if (!input.use || p.summon < 1) return;
     p.useTime = 0;
     p.released = false;
-    w.stats.uses++;
+    w.stats.casts++;
     return;
   }
   p.useTime += STEP;
-  if (!p.released && p.useTime >= item.windup) {
+  if (!p.released && p.useTime >= data.windup) {
     p.released = true;
-    events.push({ type: 'use', item: item.id });
-    if (item.kind === 'melee') strike(w, item, events);
-    else launch(w, item);
+    cast(w, p.element, events);
   }
-  if (p.useTime >= item.windup + item.recovery) {
+  if (p.useTime >= data.windup + data.recovery) {
     p.useTime = null;
-    // Un objet lancé réapparaît tout seul dans la main.
-    if (item.kind === 'ranged' && item.thrown) {
+    // Une arme lancée est invoquée à nouveau toute seule.
+    if (data.thrown) {
       p.summon = 0;
-      events.push({ type: 'summon', item: item.id });
+      events.push({ type: 'summon', element: p.element });
     }
   }
 }
 
-function stepTargets(w: World): void {
+function stepTargets(w: World, events: SimEvent[]): void {
   for (const t of w.targets) {
     t.sinceHit += STEP;
-    if (isUp(t)) {
-      t.pos.x = t.home.x + Math.sin(w.time * t.swaySpeed) * t.sway;
+    const ground = isDummy(t) ? 0 : t.home.y;
+    if (t.pos.y > ground || t.velocityY > 0) {
+      t.velocityY -= GRAVITY * STEP;
+      t.pos.y = Math.max(ground, t.pos.y + t.velocityY * STEP);
+      if (t.pos.y === ground) t.velocityY = 0;
+    }
+    if (!isUp(t)) {
+      t.downTime += STEP;
+      if (t.downTime < RESPAWN_TIME) continue;
+      t.hp = isDummy(t) ? TARGET_HP : 1;
+      t.sinceHit = 99;
+      t.velocityY = 0;
+      t.pos = vec(t.home.x + Math.sin(t.phase) * t.sway, t.home.y, t.home.z);
       continue;
     }
-    t.downTime += STEP;
-    if (t.downTime >= RESPAWN_TIME) {
-      t.hp = t.kind === 'disc' ? 1 : TARGET_HP;
-      t.sinceHit = 99;
+    if (t.burn > 0) {
+      const before = BURN_TIME - t.burn;
+      t.burn = Math.max(0, t.burn - STEP);
+      if (ticks(before, BURN_TIME - t.burn)) hit(w, t, 'fire', BURN_DAMAGE, events, { dot: true });
     }
+    t.shock = Math.max(0, t.shock - STEP);
+    t.freeze = Math.max(0, t.freeze - STEP);
+    if (t.freeze > 0 || t.shock > 0 || t.pos.y > ground) continue;
+    // Va-et-vient, et retour en glissant vers sa place si la cible a été déplacée.
+    t.phase += t.swaySpeed * STEP;
+    const to = vec(t.home.x + Math.sin(t.phase) * t.sway - t.pos.x, 0, t.home.z - t.pos.z);
+    const dist = length(to);
+    const step = (1.5 + t.sway * t.swaySpeed) * STEP;
+    t.pos = add(t.pos, to, Math.min(1, step / (dist || 1)));
   }
 }
 
 export function stepWorld(w: World, input: Input): SimEvent[] {
   const events: SimEvent[] = [];
   w.time += STEP;
-  stepTargets(w);
+  stepTargets(w, events);
   stepPlayer(w, input, events);
-  const kept = w.projectiles.filter((p) => stepProjectile(w, p, events));
-  // damageTarget a pu retirer des lances plantées dans une cible mise au sol.
-  w.projectiles = kept.filter((p) => w.projectiles.includes(p));
+  w.lances = w.lances.filter((l) => stepLance(w, l, events));
+  w.tornadoes = w.tornadoes.filter((t) => stepTornado(w, t, events));
   return events;
 }

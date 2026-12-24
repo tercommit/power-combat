@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ITEMS, ITEM_ORDER } from '../sim/items';
+import { COMBOS, ELEMENTS, ELEMENT_ORDER } from '../sim/elements';
 import { TARGET_HP, isUp } from '../sim/targets';
 import { type SimEvent, type World, aimPoint } from '../sim/world';
 import type { Controls } from './input';
@@ -11,6 +11,7 @@ export class Hud {
   private readonly crosshair: HTMLElement;
   private readonly stats: HTMLElement;
   private readonly numbers: HTMLElement;
+  private readonly combo: HTMLElement;
   private readonly bars = new Map<number, HTMLElement>();
 
   constructor(root: HTMLElement, world: World, controls: Controls, canvas: HTMLElement) {
@@ -19,25 +20,27 @@ export class Hud {
       <div class="crosshair"></div>
       <div class="stats"></div>
       <div class="help">
-        <span><b>Clic</b> capturer la souris, puis utiliser</span>
-        <span><b>1-5</b> ou <b>molette</b> faire apparaître</span>
-        <span><b>X</b> ranger</span>
+        <span><b>Clic</b> capturer la souris, puis lancer le sort</span>
+        <span><b>1-5</b> ou <b>molette</b> invoquer</span>
+        <span><b>X</b> dissiper</span>
         <span><b>ZQSD</b> bouger</span>
         <span><b>Espace</b> sauter</span>
       </div>
-      <div class="slots">${ITEM_ORDER.map(
+      <div class="combo"></div>
+      <div class="slots">${ELEMENT_ORDER.map(
         (id, i) =>
-          `<button data-id="${id}" style="--c:${ITEMS[id].color}" title="${ITEMS[id].hint}"><kbd>${i + 1}</kbd>${ITEMS[id].name}</button>`,
+          `<button data-id="${id}" style="--c:${ELEMENTS[id].color}" title="${ELEMENTS[id].hint}"><kbd>${i + 1}</kbd>${ELEMENTS[id].name}<small>${ELEMENTS[id].weapon}</small></button>`,
       ).join('')}</div>
-      <div class="touch"><button class="jump">Sauter</button><button class="use">Utiliser</button></div>`;
+      <div class="touch"><button class="jump">Sauter</button><button class="use">Sort</button></div>`;
     const get = <T extends HTMLElement>(s: string) => root.querySelector<T>(s)!;
     this.crosshair = get('.crosshair');
     this.stats = get('.stats');
     this.numbers = get('.numbers');
+    this.combo = get('.combo');
     this.slots = [...root.querySelectorAll<HTMLButtonElement>('.slots button')];
     this.slots.forEach((b, i) => {
       b.addEventListener('click', () => {
-        controls.select(ITEM_ORDER[i]);
+        controls.select(ELEMENT_ORDER[i]);
         b.blur();
       });
     });
@@ -68,9 +71,23 @@ export class Hud {
   }
 
   handle(e: SimEvent, camera: THREE.Camera): void {
+    if (e.type === 'combo') {
+      this.combo.textContent = COMBOS[e.combo].name;
+      this.combo.animate(
+        [
+          { opacity: 0, transform: 'translateX(-50%) scale(1.8)' },
+          { opacity: 1, transform: 'translateX(-50%) scale(1)', offset: 0.15 },
+          { opacity: 1, transform: 'translateX(-50%) scale(1)', offset: 0.7 },
+          { opacity: 0, transform: 'translateX(-50%) scale(0.95)' },
+        ],
+        1500,
+      );
+      return;
+    }
     if (e.type !== 'hit') return;
     const el = document.createElement('div');
-    el.className = `number${e.head ? ' head' : ''}${e.ko ? ' ko' : ''}`;
+    el.className = `number${e.head ? ' head' : ''}${e.ko ? ' ko' : ''}${e.dot ? ' dot' : ''}`;
+    el.style.color = ELEMENTS[e.element].core;
     el.textContent = `${e.damage}${e.ko ? ' K.O.' : ''}`;
     const jitter = (Math.random() - 0.5) * 0.5;
     if (!this.place(el, camera, e.pos.x + jitter, e.pos.y + 0.3, e.pos.z)) return;
@@ -81,17 +98,17 @@ export class Hud {
   update(w: World, camera: THREE.Camera): void {
     const p = w.player;
     this.slots.forEach((b, i) => {
-      const selected = ITEM_ORDER[i] === p.item;
+      const selected = ELEMENT_ORDER[i] === p.element;
       b.classList.toggle('selected', selected);
       b.style.setProperty('--k', String(selected ? p.summon : 0));
     });
     this.crosshair.classList.toggle('on', aimPoint(w).targetId !== null);
-    this.crosshair.style.setProperty('--c', p.item ? ITEMS[p.item].color : '#fff');
-    this.stats.textContent = `Touches ${w.stats.hits} · K.O. ${w.stats.kos}`;
+    this.crosshair.style.setProperty('--c', p.element ? ELEMENTS[p.element].color : '#fff');
+    this.stats.textContent = `Touches ${w.stats.hits} · K.O. ${w.stats.kos} · Combos ${w.stats.combos}`;
     for (const t of w.targets) {
       const bar = this.bars.get(t.id);
       if (!bar) continue;
-      const visible = this.place(bar, camera, t.pos.x, 2.05, t.pos.z);
+      const visible = this.place(bar, camera, t.pos.x, t.pos.y + 2.05, t.pos.z);
       bar.hidden = !visible || !isUp(t) || t.hp === TARGET_HP;
       (bar.firstElementChild as HTMLElement).style.width = `${(t.hp / TARGET_HP) * 100}%`;
     }

@@ -5,7 +5,13 @@ const flat = (color: string) =>
   new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 0.95 });
 
 /** Terrain d'entraînement avec des repères de distance au sol. */
-export function createScene(): THREE.Scene {
+export interface Arena {
+  scene: THREE.Scene;
+  /** Animations du décor (cristaux, brume, ciel). */
+  update(time: number, dt: number): void;
+}
+
+export function createArena(): Arena {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#8fb4c9');
   scene.fog = new THREE.Fog('#8fb4c9', 35, 95);
@@ -86,5 +92,5 @@ export function createScene(): THREE.Scene {
   Object.assign(sun.shadow.camera, { left: -22, right: 22, top: 22, bottom: -22, far: 50 });
   sun.shadow.normalBias = 0.03;
   scene.add(sun);
-  return scene;
+  return { scene, update: () => undefined };
 }

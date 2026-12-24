@@ -1,5 +1,5 @@
 /** Clavier + souris (capture du pointeur) et tactile, réunis en une seule entrée. */
-import { ITEM_ORDER, type ItemId } from '../sim/items';
+import { ELEMENT_ORDER, type ElementId } from '../sim/elements';
 import type { Input } from '../sim/world';
 import { clamp } from '../sim/vec';
 
@@ -15,8 +15,8 @@ export class Controls {
   /** Appui bref mémorisé pour ne pas être perdu entre deux pas de simulation. */
   private pressed = false;
   private jump = false;
-  private summon: ItemId | null | undefined;
-  private current: ItemId | null = null;
+  private summon: ElementId | null | undefined;
+  private current: ElementId | null = null;
   private stick: { id: number; x: number; y: number; dx: number; dy: number } | null = null;
   private look: { id: number; x: number; y: number } | null = null;
 
@@ -29,7 +29,7 @@ export class Controls {
       if (e.code === 'KeyF') this.press();
       if (e.code === 'KeyX') this.select(null);
       const slot = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
-      if (slot && ITEM_ORDER[+slot[1] - 1]) this.select(ITEM_ORDER[+slot[1] - 1]);
+      if (slot && ELEMENT_ORDER[+slot[1] - 1]) this.select(ELEMENT_ORDER[+slot[1] - 1]);
     });
     window.addEventListener('keyup', (e) => {
       this.keys.delete(e.code);
@@ -67,16 +67,16 @@ export class Controls {
     this.jump = true;
   }
 
-  /** Fait apparaître un objet ; redemander le même objet le range. */
-  select(id: ItemId | null): void {
+  /** Invoque une arme ; redemander la même la dissipe. */
+  select(id: ElementId | null): void {
     this.current = id === this.current ? null : id;
     this.summon = this.current;
   }
 
   private cycle(step: number): void {
-    const n = ITEM_ORDER.length;
-    const i = this.current ? ITEM_ORDER.indexOf(this.current) : step > 0 ? -1 : 0;
-    this.select(ITEM_ORDER[(i + step + n) % n]);
+    const n = ELEMENT_ORDER.length;
+    const i = this.current ? ELEMENT_ORDER.indexOf(this.current) : step > 0 ? -1 : 0;
+    this.select(ELEMENT_ORDER[(i + step + n) % n]);
   }
 
   private turn(dx: number, dy: number, speed: number): void {

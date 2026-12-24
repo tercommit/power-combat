@@ -3,7 +3,7 @@
  * dans le repère du personnage : x < 0 = sa droite, y = haut, z = devant.
  */
 import * as THREE from 'three';
-import { ITEMS, type ItemId } from '../sim/items';
+import { ELEMENTS, type ElementId } from '../sim/elements';
 import type { Player } from '../sim/world';
 
 type Dir = [number, number, number];
@@ -41,24 +41,24 @@ const THROW = {
 };
 const AIM = pose([-0.12, -0.12, 1], [0.08, 0.06, 1], [0, 0, 1], 0.25);
 
-const POSES: Record<ItemId, ItemPoses> = {
-  sword: {
+const POSES: Record<ElementId, ItemPoses> = {
+  fire: {
     hold: pose([-0.35, -0.9, 0.2], [-0.1, 0.05, 1], [0.25, 0.85, 0.5]),
     windup: pose([-0.95, 0.25, -0.2], [-0.5, 0.7, -0.4], [-0.6, 0.6, -0.6], -0.7),
     hit: pose([-0.25, -0.1, 0.95], [0.1, -0.05, 1], [0.15, 0, 1], 0.3),
     end: pose([0.55, -0.3, 0.75], [0.9, -0.2, 0.3], [0.85, -0.25, -0.35], 0.7),
     followPitch: false,
   },
-  hammer: {
+  earth: {
     hold: pose([-0.4, -0.85, 0.1], [-0.15, 0.3, 0.95], [-0.25, 0.95, 0.1]),
     windup: pose([-0.35, 0.95, 0.1], [0.1, 0.75, -0.6], [0.05, 0.3, -1], -0.35),
     hit: pose([-0.1, -0.35, 0.95], [0.1, -0.55, 0.8], [0.05, -0.45, 0.9], 0.4),
     end: pose([-0.1, -0.45, 0.9], [0.1, -0.6, 0.8], [0.05, -0.5, 0.85], 0.4),
     followPitch: false,
   },
-  spear: { hold: pose([-0.5, -0.8, 0], [-0.15, 0.5, 0.85], [0, 0.35, 0.95]), ...THROW },
-  bomb: { hold: pose([-0.35, -0.85, 0.3], [-0.1, 0.35, 0.95], [0, 0, 1]), ...THROW },
-  blaster: {
+  ice: { hold: pose([-0.5, -0.8, 0], [-0.15, 0.5, 0.85], [0, 0.35, 0.95]), ...THROW },
+  wind: { hold: pose([-0.35, -0.85, 0.3], [-0.1, 0.35, 0.95], [0, 0, 1]), ...THROW },
+  lightning: {
     hold: AIM,
     windup: AIM,
     hit: pose([-0.12, 0.02, 1], [0.08, 0.3, 1], [0, 0.35, 1], 0.2),
@@ -93,11 +93,11 @@ function tilt(p: ArmPose, pitch: number): ArmPose {
 }
 
 export function armPoseFor(p: Player): ArmPose | null {
-  if (!p.item) return null;
-  const poses = POSES[p.item];
-  const { windup, recovery } = ITEMS[p.item];
+  if (!p.element) return null;
+  const poses = POSES[p.element];
+  const { windup, recovery } = ELEMENTS[p.element];
   const place = (a: ArmPose) => (poses.followPitch ? tilt(a, p.pitch) : a);
-  const hold = p.item === 'blaster' ? place(poses.hold) : poses.hold;
+  const hold = p.element === 'lightning' ? place(poses.hold) : poses.hold;
   if (p.useTime === null) {
     // Main levée au début de l'apparition, puis retour en position.
     return p.summon < 1 ? mix(SUMMON, hold, smooth((p.summon - 0.6) / 0.4)) : hold;

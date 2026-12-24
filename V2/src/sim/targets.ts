@@ -16,14 +16,21 @@ export interface Target {
   home: Vec3;
   pos: Vec3;
   yaw: number;
-  /** Va-et-vient latéral : amplitude (m) et vitesse (rad/s). */
+  /** Va-et-vient latéral : amplitude (m), vitesse (rad/s) et phase courante. */
   sway: number;
   swaySpeed: number;
+  phase: number;
   hp: number;
-  /** Temps depuis le dernier coup reçu, et depuis la mise au sol (si hp = 0). */
+  /** Temps depuis le dernier coup direct (99 = jamais), et depuis la mise au sol. */
   sinceHit: number;
   hitHead: boolean;
   downTime: number;
+  /** États élémentaires : temps restant en secondes (0 = inactif). */
+  burn: number;
+  freeze: number;
+  shock: number;
+  /** Vitesse verticale quand la cible est projetée ; pos.y > 0 = en l'air. */
+  velocityY: number;
 }
 
 function target(kind: Target['kind'], x: number, y: number, z: number, sway = 0, swaySpeed = 0) {
@@ -35,10 +42,15 @@ function target(kind: Target['kind'], x: number, y: number, z: number, sway = 0,
     yaw: Math.atan2(-x, -z),
     sway,
     swaySpeed,
+    phase: 0,
     hp: kind === 'disc' ? 1 : TARGET_HP,
     sinceHit: 99,
     hitHead: false,
     downTime: 0,
+    burn: 0,
+    freeze: 0,
+    shock: 0,
+    velocityY: 0,
   });
 }
 
@@ -55,7 +67,7 @@ export const createTargets = (): Target[] =>
 
 export const isUp = (t: Target): boolean => t.hp > 0;
 
-/** Point visé au centre de la cible (pour les effets et les explosions). */
+/** Point visé au centre de la cible (pour les effets et les zones). */
 export const centerOf = (t: Target): Vec3 =>
   vec(t.pos.x, t.pos.y + (t.kind === 'dummy' ? 1.1 : 0), t.pos.z);
 

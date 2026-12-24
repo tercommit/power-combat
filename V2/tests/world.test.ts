@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { ITEMS, ITEM_ORDER, type ItemId } from '../src/sim/items';
+import { ELEMENTS, ELEMENT_ORDER, type ElementId } from '../src/sim/elements';
+import { RESPAWN_TIME, centerOf } from '../src/sim/targets';
+import { type Vec3, normalize, sub } from '../src/sim/vec';
 import {
   ARENA_RADIUS,
   NEUTRAL,
   STEP,
+  TORNADO_LIFE,
   aimPoint,
   cameraRig,
   createWorld,
@@ -12,8 +15,6 @@ import {
   type SimEvent,
   type World,
 } from '../src/sim/world';
-import { RESPAWN_TIME, centerOf } from '../src/sim/targets';
-import { type Vec3, normalize, sub } from '../src/sim/vec';
 
 function run(w: World, seconds: number, input: Partial<Input> = {}): SimEvent[] {
   const events: SimEvent[] = [];
@@ -23,7 +24,15 @@ function run(w: World, seconds: number, input: Partial<Input> = {}): SimEvent[] 
   return events;
 }
 
-const equip = (w: World, item: ItemId) => run(w, 0.6, { summon: item });
+const equip = (w: World, element: ElementId) => run(w, 0.8, { summon: element });
+const hitsOf = (events: SimEvent[]) => events.filter((e) => e.type === 'hit');
+const combosOf = (events: SimEvent[]) =>
+  events.flatMap((e) => (e.type === 'combo' ? [e.combo] : []));
+
+/** Lance le sort une seule fois, puis laisse passer du temps. */
+function castOnce(w: World, seconds = 1): SimEvent[] {
+  return [...run(w, STEP, { use: true }), ...run(w, seconds)];
+}
 
 /** Tourne le personnage jusqu'à ce que le réticule soit sur `point`. */
 function lookAt(w: World, point: Vec3): void {
@@ -34,92 +43,154 @@ function lookAt(w: World, point: Vec3): void {
   }
 }
 
-describe('apparition des objets', () => {
-  it.each(ITEM_ORDER)('fait apparaître puis utilise : %s', (id) => {
+describe('invocation', () => {
+  it.each(ELEMENT_ORDER)('invoque puis lance le sort : %s', (id) => {
     const w = createWorld();
-    expect(equip(w, id)).toContainEqual({ type: 'summon', item: id });
+    expect(equip(w, id)).toContainEqual({ type: 'summon', element: id });
     expect(w.player.summon).toBe(1);
-    expect(run(w, 1, { use: true }).some((e) => e.type === 'use' && e.item === id)).toBe(true);
+    expect(castOnce(w)).toContainEqual({ type: 'cast', element: id });
   });
 
-  it("n'utilise rien à mains nues ni pendant l'apparition", () => {
+  it("ne lance rien à mains nues ni pendant l'invocation", () => {
     const w = createWorld();
     expect(run(w, 0.5, { use: true })).toEqual([]);
-    expect(run(w, 0.3, { summon: 'sword', use: true }).some((e) => e.type === 'use')).toBe(false);
+    expect(run(w, 0.5, { summon: 'fire', use: true }).some((e) => e.type === 'cast')).toBe(false);
   });
 
-  it('fait réapparaître un objet lancé', () => {
+  it('réinvoque la lance après le lancer, et dissipe sur demande', () => {
     const w = createWorld();
-    equip(w, 'spear');
-    run(w, STEP, { use: true });
-    expect(run(w, 0.6)).toContainEqual({ type: 'summon', item: 'spear' });
-    run(w, 0.6);
-    expect(w.player.summon).toBe(1);
-  });
-
-  it("range l'objet", () => {
-    const w = createWorld();
-    equip(w, 'sword');
-    expect(run(w, STEP, { summon: null })).toContainEqual({ type: 'dismiss', item: 'sword' });
-    expect(w.player.item).toBeNull();
+    equip(w, 'ice');
+    expect(castOnce(w)).toContainEqual({ type: 'summon', element: 'ice' });
+    expect(run(w, STEP, { summon: null })).toContainEqual({ type: 'dismiss', element: 'ice' });
+    expect(w.player.element).toBeNull();
   });
 });
 
-describe('toucher les cibles', () => {
-  it.each(['spear', 'blaster'] as const)('%s touche ce que montre le réticule', (id) => {
+describe('sorts', () => {
+  it.each(['ice', 'lightning'] as const)('%s touche ce que montre le réticule', (id) => {
     for (const index of [0, 1, 2, 4, 5]) {
       const w = createWorld();
       equip(w, id);
-      const target = w.targets[index];
-      lookAt(w, centerOf(target));
+      lookAt(w, centerOf(w.targets[index]));
       expect(aimPoint(w).targetId).toBe(index);
-      run(w, STEP, { use: true });
-      run(w, 0.8);
-      expect(target.sinceHit).toBeLessThan(1);
+      expect(hitsOf(castOnce(w)).some((e) => e.type === 'hit' && e.targetId === index)).toBe(true);
     }
   });
 
-  it('la tête fait deux fois plus mal', () => {
+  it('le feu ne touche qu’à portée, puis brûle dans la durée', () => {
     const w = createWorld();
-    equip(w, 'blaster');
+    equip(w, 'fire');
+    expect(hitsOf(castOnce(w))).toEqual([]);
+    w.player.pos.z = 3.3;
+    castOnce(w, 4);
+    expect(w.targets[0].hp).toBe(100 - ELEMENTS.fire.damage - 6 * 5);
+    expect(w.targets[0].burn).toBe(0);
+  });
+
+  it('la glace gèle sur place, et la tête compte double', () => {
+    const w = createWorld();
+    equip(w, 'ice');
     lookAt(w, { x: 0, y: 1.65, z: 5 });
-    run(w, STEP, { use: true });
-    const hit = run(w, 0.5).find((e) => e.type === 'hit');
-    expect(hit).toMatchObject({ head: true, damage: ITEMS.blaster.damage * 2 });
+    const events = castOnce(w, 0.6);
+    expect(hitsOf(events)[0]).toMatchObject({ head: true, damage: ELEMENTS.ice.damage * 2 });
+    expect(w.targets[0].freeze).toBeGreaterThan(0);
   });
 
-  it('la bombe explose sur plusieurs mannequins', () => {
+  it('la foudre saute sur les cibles voisines', () => {
     const w = createWorld();
-    equip(w, 'bomb');
-    lookAt(w, { x: -1.4, y: 0, z: 6.6 });
-    run(w, STEP, { use: true });
-    const events = run(w, 2.5);
-    expect(events.filter((e) => e.type === 'explosion')).toHaveLength(1);
-    expect(events.filter((e) => e.type === 'hit').length).toBeGreaterThan(1);
+    equip(w, 'lightning');
+    lookAt(w, centerOf(w.targets[0]));
+    const events = castOnce(w);
+    const bolt = events.find((e) => e.type === 'bolt');
+    expect(bolt?.type === 'bolt' && bolt.points.length).toBeGreaterThanOrEqual(4);
+    expect(new Set(hitsOf(events).map((e) => e.type === 'hit' && e.targetId)).size).toBeGreaterThan(
+      2,
+    );
   });
 
-  it("l'épée ne touche qu'à portée", () => {
+  it('la terre projette en l’air, puis la cible retombe', () => {
     const w = createWorld();
-    equip(w, 'sword');
-    expect(run(w, 0.5, { use: true }).some((e) => e.type === 'hit')).toBe(false);
-    w.player.pos.z = 3.5;
-    expect(run(w, 0.5, { use: true }).some((e) => e.type === 'hit')).toBe(true);
+    equip(w, 'earth');
+    w.player.pos.z = 2;
+    castOnce(w, 0.7);
+    expect(w.targets[0].pos.y).toBeGreaterThan(0.5);
+    run(w, 1.5);
+    expect(w.targets[0].pos.y).toBe(0);
   });
 
-  it('un mannequin au sol se relève', () => {
+  it('la tornade regroupe les cibles, qui reviennent ensuite à leur place', () => {
     const w = createWorld();
-    equip(w, 'hammer');
-    w.player.pos.z = 3;
-    run(w, 2.2, { use: true });
-    expect(w.targets[0].hp).toBe(0);
-    expect(w.stats.kos).toBe(1);
-    run(w, RESPAWN_TIME + 0.1);
-    expect(w.targets[0].hp).toBe(100);
+    equip(w, 'wind');
+    lookAt(w, { x: 0, y: 0, z: 9 });
+    castOnce(w, 2);
+    const gap = Math.hypot(
+      w.targets[1].pos.x - w.targets[2].pos.x,
+      w.targets[1].pos.z - w.targets[2].pos.z,
+    );
+    expect(gap).toBeLessThan(4);
+    run(w, TORNADO_LIFE + 8);
+    expect(w.tornadoes).toEqual([]);
+    expect(w.targets[1].pos.x).toBeCloseTo(w.targets[1].home.x, 3);
   });
 });
 
-describe('déplacement', () => {
-  it('reste dans le terrain et ne traverse pas les mannequins', () => {
+describe('combos', () => {
+  const frozen = () => {
+    const w = createWorld();
+    w.player.pos.z = 3;
+    w.targets[0].freeze = 3;
+    return w;
+  };
+
+  it('brisure : le marteau pulvérise une cible gelée', () => {
+    const w = frozen();
+    equip(w, 'earth');
+    expect(combosOf(castOnce(w))).toEqual(['shatter']);
+    expect(w.targets[0].hp).toBe(0);
+  });
+
+  it('vapeur : le feu fait fondre une cible gelée', () => {
+    const w = frozen();
+    equip(w, 'fire');
+    expect(combosOf(castOnce(w))).toEqual(['steam']);
+    expect(w.targets[0].freeze).toBe(0);
+  });
+
+  it('tornade de feu : au contact d’une cible en feu, une seule fois', () => {
+    const w = createWorld();
+    equip(w, 'wind');
+    w.targets[0].burn = 3;
+    expect(combosOf(castOnce(w, 2.5))).toEqual(['firestorm']);
+  });
+
+  it('tornade de feu : d’un coup d’épée', () => {
+    const w = createWorld();
+    equip(w, 'fire');
+    w.tornadoes.push({
+      id: 99,
+      pos: { x: 0, y: 0, z: 2 },
+      vel: { x: 0, y: 0, z: 0 },
+      age: 0,
+      fire: false,
+    });
+    w.targets.length = 0;
+    expect(combosOf(castOnce(w))).toEqual(['firestorm']);
+  });
+});
+
+describe('monde', () => {
+  it('une cible au sol se relève sans aucun état', () => {
+    const w = createWorld();
+    w.player.pos.z = 3;
+    w.targets[0].hp = 10;
+    equip(w, 'fire');
+    castOnce(w);
+    expect(w.targets[0].hp).toBe(0);
+    run(w, RESPAWN_TIME);
+    expect(w.targets[0]).toMatchObject({ hp: 100, burn: 0, freeze: 0, shock: 0 });
+  });
+
+  it('le mage reste dans le terrain et ne traverse pas les mannequins', () => {
     const w = createWorld();
     run(w, 3, { moveForward: 1 });
     const t = w.targets[0].pos;

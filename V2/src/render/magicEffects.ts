@@ -1,4 +1,12 @@
 import * as THREE from 'three';
+import { ELEMENTS } from '../sim/elements';
+import {
+  FISSURE_LENGTH,
+  ICE_RADIUS,
+  type SimEvent,
+  TORNADO_RADIUS,
+  type World,
+} from '../sim/world';
 
 const POOL_SIZE = 260;
 const GRAVITY = -7;
@@ -16,8 +24,8 @@ interface Wave {
   to: number;
 }
 
-/** Éclats, anneaux et tremblement de caméra. */
-export class Effects {
+/** Tous les effets de sorts (version provisoire : éclats et anneaux). */
+export class MagicEffects {
   readonly shake = new THREE.Vector3();
   private shakeAmount = 0;
   private cursor = 0;
@@ -41,7 +49,27 @@ export class Effects {
     scene.add(this.mesh);
   }
 
-  burst(pos: THREE.Vector3Like, color: string, count: number, speed: number, size = 1): void {
+  /** `hand` : position monde de la main droite au moment de l'événement. */
+  handle(e: SimEvent, w: World, hand: THREE.Vector3): void {
+    const color = 'element' in e ? ELEMENTS[e.element].color : '#ffffff';
+    if (e.type === 'summon') this.wave(w.player.pos, color, 0.2, 1.4, 0.7);
+    else if (e.type === 'cast' || e.type === 'dismiss') this.burst(hand, color, 14, 2);
+    else if (e.type === 'hit') this.burst(e.pos, color, e.dot ? 3 : 14, 3.5);
+    else if (e.type === 'iceBurst') this.wave(e.pos, ELEMENTS.ice.color, 0.2, ICE_RADIUS, 0.5);
+    else if (e.type === 'bolt')
+      for (const p of e.points) this.burst(p, ELEMENTS.lightning.color, 12, 3);
+    else if (e.type === 'fissure')
+      this.wave(e.pos, ELEMENTS.earth.color, 0.3, FISSURE_LENGTH / 2, 0.5);
+    else if (e.type === 'combo') this.wave(e.pos, '#ffffff', 0.3, TORNADO_RADIUS, 0.4, true);
+  }
+
+  private burst(
+    pos: THREE.Vector3Like,
+    color: string,
+    count: number,
+    speed: number,
+    size = 1,
+  ): void {
     for (let i = 0; i < count; i++) {
       const s = this.shards[this.cursor];
       s.pos.copy(pos);
@@ -80,11 +108,8 @@ export class Effects {
     this.waves.push({ mesh, age: 0, life, from, to });
   }
 
-  addShake(amount: number): void {
-    this.shakeAmount = Math.min(0.3, this.shakeAmount + amount);
-  }
-
-  update(dt: number): void {
+  /** À appeler à chaque image, après la pose du personnage. */
+  update(_w: World, _hand: THREE.Vector3, dt: number): void {
     this.shards.forEach((s, i) => {
       s.life = Math.max(0, s.life - dt);
       s.vel.y += GRAVITY * dt;

@@ -54,12 +54,10 @@ body {
 }
 
 .number.head {
-  color: #ffe36b;
   font-size: 32px;
 }
 
 .number.ko {
-  color: #ff8a6b;
   font-size: 36px;
 }
 
@@ -223,5 +221,38 @@ body {
 
   .slots kbd {
     display: none;
+  }
+}
+
+.number.dot {
+  font-size: 15px;
+  opacity: 0.85;
+}
+
+.combo {
+  position: absolute;
+  left: 50%;
+  top: 22%;
+  opacity: 0;
+  font-size: 40px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.slots small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 500;
+  opacity: 0.75;
+}
+
+@media (max-width: 560px) {
+  .slots small {
+    display: none;
+  }
+
+  .combo {
+    font-size: 28px;
   }
 }
