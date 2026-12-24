@@ -1,41 +1,23 @@
 /**
- * Armes élémentaires (version provisoire). Convention : prise en main à l'origine,
- * pointe vers +z, haut vers +y.
+ * Armes élémentaires. Convention : prise en main à l'origine, pointe vers +z,
+ * haut vers +y. Pour l'orbe de vent, +z est la direction de la paume.
  */
-import * as THREE from 'three';
-import { ELEMENTS, type ElementId } from '../sim/elements';
+import type { ElementId } from '../sim/elements';
+import type { Weapon } from './weapons/common';
+import { createEarthHammer } from './weapons/earth';
+import { createFireSword } from './weapons/fire';
+import { createIceLance } from './weapons/ice';
+import { createLightningBolt } from './weapons/lightning';
+import { createWindOrb } from './weapons/wind';
 
-export interface WeaponState {
-  /** 0 → 1 : l'arme se forme pendant l'invocation. */
-  summon: number;
-  /** Progression du sort en cours (0 → 1), ou null au repos. */
-  cast: number | null;
-  /** false quand l'arme vient d'être lancée : il ne reste rien en main. */
-  visible: boolean;
-  time: number;
-  dt: number;
-}
+export type { Weapon, WeaponState } from './weapons/common';
 
-export interface Weapon {
-  root: THREE.Group;
-  update(state: WeaponState): void;
-  dispose(): void;
-}
+const FACTORIES: Record<ElementId, () => Weapon> = {
+  fire: createFireSword,
+  ice: createIceLance,
+  lightning: createLightningBolt,
+  earth: createEarthHammer,
+  wind: createWindOrb,
+};
 
-export function createWeapon(id: ElementId): Weapon {
-  const root = new THREE.Group();
-  const geometry = new THREE.BoxGeometry(0.08, 0.08, id === 'wind' ? 0.2 : 1).translate(0, 0, 0.4);
-  const material = new THREE.MeshBasicMaterial({ color: ELEMENTS[id].color });
-  root.add(new THREE.Mesh(geometry, material));
-  return {
-    root,
-    update: ({ summon, visible }) => {
-      root.visible = visible;
-      root.scale.setScalar(Math.max(0.01, summon));
-    },
-    dispose: () => {
-      geometry.dispose();
-      material.dispose();
-    },
-  };
-}
+export const createWeapon = (id: ElementId): Weapon => FACTORIES[id]();

@@ -248,7 +248,8 @@ body {
 }
 
 @media (max-width: 560px) {
-  .slots small {
+  .slots small,
+  .help {
     display: none;
   }
 

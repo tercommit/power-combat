@@ -1,25 +1,31 @@
 # Invocateur (V2, nom provisoire)
 
-Prototype à la troisième personne : un personnage fait apparaître des objets dans sa main et les utilise, dans le vide ou sur des cibles. Three.js + TypeScript + Vite.
+Jeu à la troisième personne : un mage invoque des armes élémentaires et lance des sorts sur des mannequins enchantés, dans un sanctuaire en ruines sous la lune. Three.js + TypeScript + Vite.
 
-## Objets
+## Éléments
 
-| Touche | Objet   | Utilisation                                         |
-| ------ | ------- | --------------------------------------------------- |
-| 1      | Épée    | Large coup de taille                                |
-| 2      | Marteau | Lent, écrase tout devant                            |
-| 3      | Lance   | Se lance, se plante, puis réapparaît                |
-| 4      | Bombe   | Lancer en cloche, explose au contact ou après 1,6 s |
-| 5      | Blaster | Tir rapide en restant appuyé                        |
+| Touche | Élément | Arme             | Sort                                          |
+| ------ | ------- | ---------------- | --------------------------------------------- |
+| 1      | Feu     | Épée de flammes  | Taille au corps à corps, la cible brûle       |
+| 2      | Glace   | Lance de cristal | Se lance, des pics jaillissent et gèlent      |
+| 3      | Foudre  | Éclair           | Instantané, saute jusqu'à trois autres cibles |
+| 4      | Terre   | Marteau de roche | Fissure devant soi, projette en l'air         |
+| 5      | Vent    | Orbe de tempête  | Tornade qui aspire et regroupe                |
 
-Cibles : trois mannequins fixes, un mobile et trois disques. Un tir dans la tête fait le double de dégâts ; les cibles se relèvent après 2,5 s.
+## Combos
+
+- **Brisure** : marteau sur une cible gelée (dégâts triplés)
+- **Vapeur** : feu sur une cible gelée (dégâts doublés)
+- **Tornade de feu** : épée de flammes dans une tornade, ou tornade qui touche une cible en feu
 
 ## Commandes
 
-- **Souris** : premier clic pour capturer le pointeur, puis viser et cliquer pour utiliser (ou `F`)
-- **1-5 ou molette** : faire apparaître un objet ; **X** : le ranger
+- **Souris** : premier clic pour capturer le pointeur, puis viser et cliquer pour lancer le sort (ou `F`)
+- **1-5 ou molette** : invoquer ; **X** : dissiper
 - **ZQSD / WASD / flèches** : bouger ; **Espace** : sauter
 - **Tactile** : moitié gauche pour bouger, moitié droite pour viser, boutons à l'écran
+
+La résolution baisse automatiquement si la machine ne suit pas ; `?q=max` la fige.
 
 ## Développement
 
@@ -32,9 +38,7 @@ npm run build
 ```
 
 - `src/sim/` : règles du jeu à pas fixe, sans rendu (testées dans `tests/`)
-- `src/render/` : personnage, objets, effets et décor
+- `src/render/` : `arena/` (décor et cibles), `weapons/` (armes et tenue), `fx/` (effets de sorts), poses et personnage
 - `src/ui/` : commandes et interface
-
-Pour ajouter un objet : une entrée dans `src/sim/items.ts`, un modèle dans `src/render/itemModels.ts`, une pose dans `src/render/armPoses.ts`.
 
 Le personnage vient de la Universal Animation Library de [Quaternius](https://quaternius.com/packs/universalanimationlibrary.html) ([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)) ; `character.glb` est le `fighter.glb` généré par la V1.

@@ -40,6 +40,19 @@ composer.addPass(new RenderPass(scene, camera));
 composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.55, 0.5, 1));
 composer.addPass(new OutputPass());
 
+// Résolution adaptative : baisse par paliers si la machine ne suit pas (?q=max pour la figer).
+const adaptive = new URLSearchParams(location.search).get('q') !== 'max';
+const MIN_RATIO = 0.6;
+let slowTime = 0;
+function adaptResolution(dt: number): void {
+  // Moyenne glissante : on tolère les à-coups isolés, pas moins de 45 images/s durablement.
+  slowTime = Math.max(0, slowTime + (dt > 1 / 45 ? dt : -dt * 2));
+  if (!adaptive || slowTime < 1.5 || renderer.getPixelRatio() <= MIN_RATIO) return;
+  slowTime = 0;
+  renderer.setPixelRatio(Math.max(MIN_RATIO, renderer.getPixelRatio() * 0.8));
+  resize();
+}
+
 function resize(): void {
   renderer.setSize(window.innerWidth, window.innerHeight);
   composer.setPixelRatio(renderer.getPixelRatio());
@@ -69,6 +82,7 @@ renderer.setAnimationLoop((now) => {
   camera.updateMatrixWorld();
   hud.update(world, camera);
   composer.render(dt);
+  adaptResolution(dt);
 });
 
 // Accès depuis la console et les vérifications automatiques en développement.
