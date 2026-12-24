@@ -17,24 +17,25 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: V1
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: V1/package-lock.json
-      - run: npm ci
-      - run: npm run lint
-      - run: npm test
-      - run: npm run build
+          cache-dependency-path: V*/package-lock.json
+      - name: V1
+        working-directory: V1
+        run: npm ci && npm run lint && npm test && npm run build
+      - name: V2
+        working-directory: V2
+        run: npm ci && npm run lint && npm test && npm run build
+      # V1 reste à la racine du site, V2 est servie sous /V2/.
+      - run: mkdir site && cp -r V1/dist/. site/ && cp -r V2/dist site/V2
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: V1/dist
+          path: site
 
   deploy:
     needs: build
