@@ -250,9 +250,10 @@ V1/
 │  ├─ fx/             # particules, shake, flash, ralenti
 │  ├─ audio/
 │  └─ ui/             # HUD, menus, sélection, remappage
-├─ tests/
-└─ .github/workflows/ # deploy.yml (GitHub Pages)
+└─ tests/
 ```
+
+Le workflow de déploiement (`.github/workflows/deploy.yml`) reste à la racine du dépôt, car GitHub ne le lit que là.
 
 ### Déploiement GitHub Pages
 

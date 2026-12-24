@@ -1,30 +1,9 @@
-# Power Combat (V1)
+# Power Combat
 
-Jeu de combat 1v1 en 3D low poly, à mains nues, jouable dans le navigateur (Three.js + TypeScript + Vite), avec support manette. Hébergé sur GitHub Pages.
+Jeu de combat 1v1 en 3D low poly, jouable dans le navigateur. Chaque version du projet vit dans son propre dossier.
 
-- Spécifications : [`docs/SPECS.md`](docs/SPECS.md)
+## Versions
 
-## Statut
+- **[V1](V1/)** : prototype jouable (Three.js + TypeScript + Vite) avec menu, combat IA contre IA et galerie d'animations. C'est la version déployée sur https://tercommit.github.io/power-combat/. Voir son [README](V1/README.md) et ses [spécifications](V1/docs/SPECS.md).
 
-Prototype jouable dans le navigateur, avec trois écrans :
-
-- **Menu** (`#`)
-- **Combat IA** (`#fight`) : Kai contre Brick, pilotés par l'ordinateur, avec coups, garde, jauge de garde, combos, rounds et HUD.
-- **Galerie d'animations** (`#gallery/<perso>/<animation>`, ex. `#gallery/kai/hk`) : lecture image par image, vitesse réglable, phases des coups, mannequin cible à la portée du coup. L'identifiant affiché (ex. `kai/hk`) sert à demander une retouche précise.
-
-Prochaine étape : M1 (clavier et manette).
-
-## Développement
-
-```bash
-npm install
-npm run dev      # serveur local (http://localhost:5173)
-npm test         # tests unitaires
-npm run lint
-npm run build    # build de production dans dist/
-npm run assets   # régénère public/assets/models/fighter.glb depuis assets-src/
-```
-
-Le pack source (Universal Animation Library de Quaternius, CC0) n'est pas versionné : place `UAL1_Standard.glb` dans `assets-src/` pour régénérer le modèle. Voir [`CREDITS.md`](CREDITS.md).
-
-Site : https://tercommit.github.io/power-combat/
+Le déploiement GitHub Pages (`.github/workflows/deploy.yml`) construit le dossier `V1/`.
