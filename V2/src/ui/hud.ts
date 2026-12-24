@@ -113,6 +113,7 @@ export class Hud {
     this.root.classList.toggle('training', w.mode === 'training');
     this.root.style.setProperty('--c', ELEMENTS[me.element].color);
     this.get('.result').hidden = true;
+    this.root.classList.remove('over');
     this.get('.floating').innerHTML = '';
     this.names = w.mages.map(() => {
       const el = document.createElement('div');
@@ -139,8 +140,10 @@ export class Hud {
     this.banner(`Manche ${w.round}`, 1300);
   }
 
-  private banner(text: string, duration: number, color = '#fff'): void {
+  private banner(text: string, duration: number, color = '#fff', ultimate = false): void {
     const el = this.get('.banner');
+    // Le nom d'une ultime laisse le centre de l'écran à la créature.
+    el.classList.toggle('ultimate', ultimate);
     el.textContent = text;
     el.style.color = color;
     for (const a of el.getAnimations()) a.cancel();
@@ -156,10 +159,12 @@ export class Hud {
   }
 
   private notice(text: string, color: string): void {
+    const box = this.get('.notice');
+    // Un sort à plusieurs impacts ne répète pas la même annonce.
+    for (const old of box.children) if (old.textContent === text) old.remove();
     const el = document.createElement('div');
     el.textContent = text;
     el.style.color = color;
-    const box = this.get('.notice');
     box.append(el);
     while (box.children.length > 3) box.firstChild!.remove();
     el.addEventListener('animationend', () => el.remove());
@@ -194,10 +199,8 @@ export class Hud {
         break;
       }
       case 'disoriented':
-        this.notice(
-          e.mage === 0 ? 'Tu es désorienté' : 'Adversaire désorienté',
-          e.mage === 0 ? '#ff9d8a' : '#fff3c4',
-        );
+        // Pour le joueur, l'état est déjà affiché en bas de l'écran.
+        if (e.mage !== 0) this.notice('Adversaire désorienté', '#fff3c4');
         break;
       case 'reaction':
         this.notice(REACTIONS[e.reaction], '#ffffff');
@@ -207,7 +210,7 @@ export class Hud {
         break;
       case 'cast':
         if (SPELLS[e.spell].slot === 3)
-          this.banner(SPELLS[e.spell].name, 1500, ELEMENTS[SPELLS[e.spell].element].core);
+          this.banner(SPELLS[e.spell].name, 1500, ELEMENTS[SPELLS[e.spell].element].core, true);
         break;
       case 'round':
         if (e.state === 'intro') this.announce(w);
@@ -225,6 +228,7 @@ export class Hud {
   private showResult(w: World, won: boolean): void {
     this.controls.stop();
     this.get('.result').hidden = false;
+    this.root.classList.add('over');
     this.get('.result h2').textContent = won ? 'Victoire' : 'Défaite';
     this.get('.result p').textContent =
       `${w.wins[0]} manche${w.wins[0] > 1 ? 's' : ''} à ${w.wins[1]}`;

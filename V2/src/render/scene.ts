@@ -4,6 +4,7 @@ import { createAmbience } from './arena/ambience';
 import { createCrystals } from './arena/crystals';
 import { createFloor } from './arena/floor';
 import { createLandscape } from './arena/landscape';
+import { MOOD } from './arena/mood';
 import { MONOLITH_RADIUS, createRuins, monolithAngle } from './arena/ruins';
 import { MOON_DIRECTION, createSky } from './arena/sky';
 
@@ -17,7 +18,9 @@ export interface Arena {
 }
 
 function createLights(scene: THREE.Scene): (time: number) => void {
-  scene.add(new THREE.HemisphereLight('#a9c1ff', '#4a4668', 1.5));
+  const { uMoodColor, uMood } = MOOD;
+  const hemisphere = new THREE.HemisphereLight('#a9c1ff', '#4a4668', 1.5);
+  scene.add(hemisphere);
 
   // Clair de lune : même azimut que la lune dessinée, mais plus haut (ombres plus courtes).
   const moon = new THREE.DirectionalLight('#c4d6ff', 3.1);
@@ -47,18 +50,33 @@ function createLights(scene: THREE.Scene): (time: number) => void {
     const r = MONOLITH_RADIUS - 1.9;
     light.position.set(Math.sin(a) * r, 1.6, Math.cos(a) * r);
     scene.add(light);
-    return light;
+    return { light, color: light.color.clone() };
   });
-  return (time) =>
-    glows.forEach((light, i) => {
-      light.intensity = 17 + Math.sin(time * 0.9 + i * 2) * 4;
+  const calm = [hemisphere, moon, fill].map((light) => ({
+    light,
+    color: light.color.clone(),
+    intensity: light.intensity,
+  }));
+  return (time) => {
+    const k = uMood.value;
+    // La nuit s'assombrit un peu et prend la teinte de l'ultime, sans perdre les silhouettes.
+    for (const { light, color, intensity } of calm) {
+      light.color.lerpColors(color, uMoodColor.value, k * 0.5);
+      light.intensity = intensity * (1 - 0.18 * k);
+    }
+    glows.forEach(({ light, color }, i) => {
+      light.color.lerpColors(color, uMoodColor.value, k * 0.85);
+      light.intensity = 17 + 12 * k + Math.sin(time * 0.9 + i * 2) * 4;
     });
+  };
 }
 
 export function createArena(): Arena {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#0d1530');
-  scene.fog = new THREE.Fog('#1b2b56', 30, 110);
+  const haze = new THREE.Color('#1b2b56');
+  const fog = new THREE.Fog(haze, 30, 110);
+  scene.fog = fog;
   createLandscape(scene);
   const animations = [
     createSky(scene),
@@ -73,6 +91,14 @@ export function createArena(): Arena {
     update: (time) => {
       for (const animate of animations) animate(time);
     },
-    setMood: () => undefined,
+    setMood: (color, amount) => {
+      MOOD.uMoodColor.value.copy(color);
+      MOOD.uMood.value = amount;
+      fog.color
+        .copy(color)
+        .multiplyScalar(0.16)
+        .lerp(haze, 1 - amount * 0.85);
+      fog.near = 30 - 8 * amount;
+    },
   };
 }

@@ -50,11 +50,23 @@ export class FxLights {
     _toward.copy(this.viewer).sub(slot.pos).setY(0);
     if (_toward.lengthSq() > 1.8)
       slot.pos.add(_toward.setLength(0.8)).setY(Math.max(slot.pos.y, 0.6) + 0.3);
+    else {
+      // Tout contre le mage : au-dessus de lui et adoucie, sinon elle le blanchit.
+      slot.pos.y = Math.max(slot.pos.y, 2.1);
+      peak *= 0.3;
+    }
     slot.color.copy(color);
     slot.peak = slot.now = peak;
     slot.range = range;
     slot.age = 0;
     slot.life = life;
+  }
+
+  reset(): void {
+    for (const r of this.requests) {
+      r.now = r.peak = 0;
+      r.age = r.life = 1;
+    }
   }
 
   update(dt: number): void {

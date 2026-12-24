@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { ARENA_RADIUS } from '../../sim/world';
 import { Builder, createRandom } from './geometry';
+import { MOOD, MOOD_UNIFORMS } from './mood';
 import { MOON_DIRECTION } from './sky';
 
 /** Couronne de crêtes à facettes, éclairée une fois pour toutes par la lune. */
@@ -51,10 +52,24 @@ function ridge(r: number, low: number, high: number, seed: number, tones: [strin
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
-  return new THREE.Mesh(
-    geometry,
-    new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, side: THREE.DoubleSide }),
-  );
+  const material = new THREE.MeshBasicMaterial({
+    vertexColors: true,
+    fog: false,
+    side: THREE.DoubleSide,
+  });
+  // Les montagnes prennent aussi la teinte d'une ultime.
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, MOOD);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${MOOD_UNIFORMS}`)
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        float ridgeLight = dot(diffuseColor.rgb, vec3(0.3, 0.4, 0.5));
+        diffuseColor.rgb = mix(diffuseColor.rgb, uMoodColor * ridgeLight * 1.1, uMood * 0.8);`,
+      );
+  };
+  return new THREE.Mesh(geometry, material);
 }
 
 export function createLandscape(scene: THREE.Scene): void {

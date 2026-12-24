@@ -1,9 +1,9 @@
-/** Blocs de cristal translucides autour des cibles gelées, et leurs éclats au dégel. */
+/** Bloc de cristal translucide autour d'un mage gelé, et ses éclats au dégel. */
 import * as THREE from 'three';
-import { createRandom } from './geometry';
-import { NOISE } from './glsl';
+import { createRandom } from '../arena/geometry';
+import { NOISE } from '../arena/glsl';
 
-const CHIPS = 56;
+const CHIPS = 20;
 const _matrix = new THREE.Matrix4();
 const _scale = new THREE.Vector3();
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -116,7 +116,7 @@ interface Chip {
   size: number;
 }
 
-export class IceBlocks {
+export class IceBlock {
   private readonly mesh: THREE.InstancedMesh;
   private readonly state: THREE.InstancedBufferAttribute;
   private readonly chipMesh: THREE.InstancedMesh;
@@ -125,8 +125,9 @@ export class IceBlocks {
   private readonly object = new THREE.Object3D();
   private readonly random = createRandom(9);
   private cursor = 0;
+  private shown = false;
 
-  constructor(scene: THREE.Scene, count: number) {
+  constructor(parent: THREE.Object3D) {
     const o = new THREE.Object3D();
     const place = (x: number, z: number, lean: number, a: number) => {
       o.position.set(x, 0, z);
@@ -178,10 +179,10 @@ export class IceBlocks {
       mesh.frustumCulled = false;
       mesh.renderOrder = 2;
       mesh.visible = false;
-      scene.add(mesh);
+      parent.add(mesh);
       return { mesh, state };
     };
-    ({ mesh: this.mesh, state: this.state } = create(block.build(), count));
+    ({ mesh: this.mesh, state: this.state } = create(block.build(), 1));
     const chip = new FacetBuilder().prism(
       [
         [0.02, -0.12],
@@ -204,16 +205,21 @@ export class IceBlocks {
   }
 
   /** `grow` : 0 à 1 à la prise ; `cracks` : 0 à 1 avant la rupture. */
-  set(i: number, root: THREE.Matrix4 | null, grow: number, cracks: number): void {
+  set(root: THREE.Matrix4 | null, grow: number, cracks: number): void {
+    this.shown = root !== null;
     if (!root) {
-      this.state.setXY(i, 0, 0);
-      this.mesh.setMatrixAt(i, HIDDEN);
+      this.mesh.setMatrixAt(0, HIDDEN);
       return;
     }
     const k = 1 - (1 - grow) ** 3;
-    _matrix.copy(root).scale(_scale.set(0.6 + 0.4 * k, k, 0.6 + 0.4 * k));
-    this.mesh.setMatrixAt(i, _matrix);
-    this.state.setXY(i, 1, cracks);
+    _matrix.copy(root).scale(_scale.set(0.7 + 0.5 * k, 1.04 * k, 0.7 + 0.5 * k));
+    this.mesh.setMatrixAt(0, _matrix);
+    this.state.setXY(0, 1, cracks);
+  }
+
+  reset(): void {
+    this.shown = false;
+    for (const chip of this.chips) chip.life = 0;
   }
 
   /** Le bloc cède : quelques éclats retombent. */
@@ -234,7 +240,8 @@ export class IceBlocks {
     }
   }
 
-  update(dt: number): void {
+  /** `all` : tout dessiner, pour compiler les shaders. */
+  update(dt: number, all: boolean): void {
     let flying = false;
     this.chips.forEach((chip, i) => {
       if (chip.life <= 0) {
@@ -259,9 +266,9 @@ export class IceBlocks {
       this.chipMesh.setMatrixAt(i, this.object.matrix);
       this.chipState.setXY(i, 1, 0);
     });
-    this.chipMesh.visible = flying;
-    this.chipMesh.instanceMatrix.needsUpdate = this.chipState.needsUpdate = true;
-    this.mesh.visible = this.state.array.some((s) => s !== 0);
-    this.mesh.instanceMatrix.needsUpdate = this.state.needsUpdate = true;
+    this.chipMesh.visible = flying || all;
+    if (flying) this.chipMesh.instanceMatrix.needsUpdate = this.chipState.needsUpdate = true;
+    this.mesh.visible = this.shown || all;
+    if (this.shown) this.mesh.instanceMatrix.needsUpdate = this.state.needsUpdate = true;
   }
 }

@@ -186,8 +186,8 @@ body {
   font-weight: 800;
 }
 
-.go .duel,
-.go .again {
+#ui .go .duel,
+#ui .go .again {
   background: var(--c);
   color: #11152b;
 }
@@ -375,6 +375,11 @@ body {
   white-space: nowrap;
 }
 
+.banner.ultimate {
+  top: 17%;
+  font-size: clamp(26px, 4vw, 40px);
+}
+
 .notice {
   position: absolute;
   left: 0;
@@ -550,7 +555,7 @@ body {
   opacity: 0.8;
 }
 
-.pad .p3.ready {
+#ui .pad .p3.ready {
   border-color: var(--c);
   background: var(--c);
   color: #11152b;
@@ -645,8 +650,8 @@ body {
     position: absolute;
     display: grid;
     place-content: center;
-    width: 66px;
-    height: 66px;
+    width: 70px;
+    height: 70px;
     padding: 2px;
     border-radius: 50%;
     font-size: 11px;
@@ -779,4 +784,13 @@ body {
   .sheet li small {
     grid-row: auto;
   }
+}
+
+/* Fin du match : seul le résultat compte. */
+.over .pad,
+.over .stick,
+.over .banner,
+.over .help,
+.over .crosshair {
+  display: none;
 }

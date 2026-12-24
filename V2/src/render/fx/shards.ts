@@ -44,6 +44,10 @@ export class Shards {
     });
   }
 
+  reset(): void {
+    for (const s of this.shards) s.life = Math.min(s.life, 1e-3);
+  }
+
   /** Projette `n` éclats de taille `size` depuis un point entouré d'un rayon `spread`. */
   burst(p: THREE.Vector3Like, n: number, speed: number, up: number, size: number, spread = 0.2) {
     for (let i = 0; i < n; i++) {

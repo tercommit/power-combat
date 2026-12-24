@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { ELEMENTS, ELEMENT_ORDER } from '../../sim/elements';
 import { createRandom } from './geometry';
+import { MOOD, MOOD_UNIFORMS } from './mood';
 import { MONOLITH_RADIUS, monolithAngle } from './ruins';
 
 /** Cristal hexagonal pointu : base en y = 0, hauteur 1, à facettes. */
@@ -25,11 +26,12 @@ varying vec3 vView;
 varying float vHeight;
 varying float vPulse;
 uniform float uTime;
+${MOOD_UNIFORMS}
 #include <fog_pars_vertex>
 void main() {
-  vTint = aTint.rgb;
+  vTint = mix(aTint.rgb, uMoodColor * 1.2, uMood * 0.75);
   vHeight = position.y;
-  vPulse = 0.78 + 0.22 * sin(uTime * 0.9 + aTint.w);
+  vPulse = 0.78 + 0.22 * sin(uTime * 0.9 + aTint.w) + uMood * (0.5 + 0.3 * sin(uTime * 3.0 - position.y * 2.0));
   vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
   vNormal = normalize(mat3(modelViewMatrix) * mat3(instanceMatrix) * normal);
   vView = -mvPosition.xyz;
@@ -106,7 +108,7 @@ export function createCrystals(scene: THREE.Scene): (time: number) => void {
     new THREE.ShaderMaterial({
       vertexShader: VERTEX,
       fragmentShader: FRAGMENT,
-      uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), uTime: time },
+      uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), ...MOOD, uTime: time },
       fog: true,
     }),
     matrices.length,

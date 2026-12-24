@@ -52,7 +52,7 @@ export class MagicEffects {
       new FireFx(this.fx),
       new IceFx(this.fx),
       new LightningFx(this.fx),
-      new EarthFx(this.fx, rock),
+      new EarthFx(this.fx),
       new WindFx(this.fx),
       new GuardFx(this.fx),
       this.ultimates,
@@ -100,7 +100,11 @@ export class MagicEffects {
       .multiplyScalar(this.shakeAmount);
   }
 
+  /** Nouvelle manche : plus aucune trace de la précédente. */
   reset(): void {
+    const { particles, decals, ice, rocks, lights } = this.fx;
+    for (const shared of [particles, decals, ice, rocks, lights]) shared.reset();
+    this.shakeAmount = 0;
     for (const m of this.modules) m.reset();
   }
 }

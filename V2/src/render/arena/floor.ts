@@ -4,6 +4,7 @@ import { ELEMENTS, ELEMENT_ORDER } from '../../sim/elements';
 import { ARENA_RADIUS } from '../../sim/world';
 import { createRandom } from './geometry';
 import { NOISE, RUNES } from './glsl';
+import { MOOD, MOOD_UNIFORMS } from './mood';
 
 const RING = 1.25;
 /** Dalle centrale ; ce décalage place les repères de distance au milieu des dalles. */
@@ -113,6 +114,7 @@ function createSlabs(): THREE.BufferGeometry {
 const SIGIL = /* glsl */ `
 ${NOISE}
 ${RUNES}
+${MOOD_UNIFORMS}
 varying vec2 vGround;
 uniform float uTime;
 uniform vec3 uElements[5];
@@ -196,6 +198,8 @@ vec4 sigil(vec2 g) {
   float pulse = 0.72 + 0.28 * sin(r * 0.55 - uTime * 0.9);
   vec3 glow = vec3(0.24, 0.55, 1.0) * lines * 1.05 + vec3(0.42, 0.75, 1.0) * marks * 1.35;
   glow = (glow + way * 1.15) * worn * pulse;
+  // Pendant une ultime, toute la gravure prend sa couleur.
+  glow = mix(glow, uMoodColor * max(glow.r, max(glow.g, glow.b)) * 1.1, uMood * 0.85);
   // Lueur diffuse autour du cœur et des sceaux.
   glow += vec3(0.05, 0.12, 0.3) * exp(-abs(r - 3.7) * 1.5) * pulse * 0.9;
   return vec4(glow, carve);
@@ -205,6 +209,7 @@ export function createFloor(scene: THREE.Scene): (time: number) => void {
   const time = { value: 0 };
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 });
   material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, MOOD);
     shader.uniforms.uTime = time;
     shader.uniforms.uElements = {
       value: ELEMENT_ORDER.map((id) => new THREE.Color(ELEMENTS[id].color)),

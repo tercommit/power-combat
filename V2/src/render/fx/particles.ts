@@ -142,6 +142,11 @@ export class Particles {
     this.mesh.renderOrder = 5;
   }
 
+  reset(): void {
+    this.data.fill(0);
+    this.buffer.needsUpdate = true;
+  }
+
   emit(
     x: number,
     y: number,

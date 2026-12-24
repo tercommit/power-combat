@@ -113,6 +113,11 @@ export class Decals {
     this.mesh.renderOrder = 1;
   }
 
+  reset(): void {
+    this.info.array.fill(0);
+    this.info.needsUpdate = true;
+  }
+
   add(
     x: number,
     z: number,

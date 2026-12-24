@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { createRandom } from './geometry';
 import { NOISE } from './glsl';
+import { MOOD, MOOD_UNIFORMS } from './mood';
 
 /** La grande lune : en vue de face, un peu à droite de l'arche principale. */
 export const MOON_DIRECTION = new THREE.Vector3(-0.4, 0.33, 0.92).normalize();
@@ -19,6 +20,7 @@ const SKY_FRAGMENT = /* glsl */ `
 varying vec3 vDir;
 uniform float uTime;
 uniform vec3 uMoon;
+${MOOD_UNIFORMS}
 ${NOISE}
 void main() {
   vec3 dir = normalize(vDir);
@@ -43,13 +45,25 @@ void main() {
     float rays = 0.65 + 0.35 * noise2(vec2(atan(dir.x, dir.z) * 34.0, uTime * 0.12));
     float height = smoothstep(0.08, 0.2, dir.y) * smoothstep(0.75, 0.25, dir.y);
     vec3 tint = mix(vec3(0.12, 0.75, 0.55), vec3(0.5, 0.25, 0.85), smoothstep(0.18, 0.5, dir.y));
-    color += tint * veil * rays * height * 0.42;
+    tint = mix(tint, uMoodColor * 1.5, uMood);
+    color += tint * veil * rays * height * (0.42 + 0.3 * uMood);
+  }
+
+  // Ultime : nuées d'orage teintées qui s'enroulent autour du zénith.
+  if (uMood > 0.002) {
+    float turn = uTime * 0.05 + 1.6 * up;
+    vec2 q = dir.xz / (max(dir.y, 0.0) + 0.3);
+    q = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * q;
+    float n = noise2(q * 1.5 + 3.0) * 0.55 + noise2(q * 3.4 - uTime * 0.1) * 0.3 + noise2(q * 7.5) * 0.15;
+    float lit = smoothstep(0.38, 0.74, n);
+    vec3 storm = uMoodColor * (0.03 + 0.3 * lit * lit + 0.2 * exp(-up * 7.0));
+    color = mix(color, storm, uMood * (0.55 + 0.35 * lit));
   }
 
   // Lune : disque à mers sombres, juste sous le seuil du halo pour garder son relief.
   float angle = acos(clamp(dot(dir, uMoon), -1.0, 1.0));
   const float RADIUS = 0.088;
-  color += vec3(0.30, 0.42, 0.75) * (exp(-max(angle - RADIUS, 0.0) * 9.0) * 0.4);
+  color += mix(vec3(0.30, 0.42, 0.75), uMoodColor, uMood * 0.7) * (exp(-max(angle - RADIUS, 0.0) * 9.0) * 0.4);
   float disc = smoothstep(RADIUS, RADIUS - 0.003, angle);
   if (disc > 0.0) {
     vec3 side = normalize(cross(vec3(0, 1, 0), uMoon));
@@ -58,6 +72,7 @@ void main() {
     float craters = smoothstep(0.62, 0.8, noise2(p * 9.0 + 20.0));
     vec3 surface = mix(vec3(0.98, 1.0, 1.06), vec3(0.3, 0.38, 0.6), seas * 0.75 + craters * 0.25);
     surface *= 0.6 + 0.4 * sqrt(max(0.0, 1.0 - dot(p, p)));
+    surface = mix(surface, surface * (uMoodColor * 0.8 + 0.2), uMood * 0.75);
     color = mix(color, surface, disc);
   }
   // Tramage : évite les bandes dans les dégradés sombres.
@@ -69,6 +84,7 @@ const STAR_VERTEX = /* glsl */ `
 attribute vec4 aStar; // taille, éclat, phase, teinte
 uniform float uTime;
 uniform float uPixelRatio;
+uniform float uMood;
 varying vec3 vColor;
 void main() {
   gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0);
@@ -76,7 +92,7 @@ void main() {
   gl_PointSize = aStar.x * uPixelRatio;
   float twinkle = 0.8 + 0.2 * sin(uTime * (0.6 + aStar.z) + aStar.z * 40.0);
   vec3 tint = mix(vec3(0.7, 0.82, 1.0), vec3(1.0, 0.86, 0.7), aStar.w);
-  vColor = tint * aStar.y * twinkle * smoothstep(0.02, 0.25, normalize(position).y);
+  vColor = tint * aStar.y * twinkle * smoothstep(0.02, 0.25, normalize(position).y) * (1.0 - 0.8 * uMood);
 }`;
 
 const STAR_FRAGMENT = /* glsl */ `
@@ -93,7 +109,7 @@ export function createSky(scene: THREE.Scene): (time: number) => void {
     new THREE.ShaderMaterial({
       vertexShader: SKY_VERTEX,
       fragmentShader: SKY_FRAGMENT,
-      uniforms: { uTime: time, uMoon: { value: MOON_DIRECTION } },
+      uniforms: { ...MOOD, uTime: time, uMoon: { value: MOON_DIRECTION } },
       side: THREE.BackSide,
       depthWrite: false,
     }),
@@ -129,6 +145,7 @@ export function createSky(scene: THREE.Scene): (time: number) => void {
       vertexShader: STAR_VERTEX,
       fragmentShader: STAR_FRAGMENT,
       uniforms: {
+        ...MOOD,
         uTime: time,
         uPixelRatio: { value: Math.min(window.devicePixelRatio, 2) },
       },

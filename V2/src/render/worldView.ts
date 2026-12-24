@@ -65,7 +65,11 @@ export class WorldView {
       const portrait = camera.aspect < 1;
       const d = portrait ? 5.4 : 3.6;
       camera.position.set(me.pos.x + Math.sin(angle) * d, 1.5, me.pos.z + Math.cos(angle) * d);
-      camera.lookAt(_look.set(me.pos.x, portrait ? -1.2 : 1.05, me.pos.z));
+      // Mage au-dessus du menu en portrait, à sa gauche sinon.
+      const side = portrait ? 0 : 0.42 * camera.aspect;
+      _look.set(me.pos.x + Math.cos(angle) * side, 1.05, me.pos.z - Math.sin(angle) * side);
+      if (portrait) _look.y = -1.2;
+      camera.lookAt(_look);
       return;
     }
     const { pos, dir } = cameraRig(me);
